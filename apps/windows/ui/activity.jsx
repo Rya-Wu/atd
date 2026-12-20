@@ -199,6 +199,7 @@ export const Activity = memo(function Activity({ steps, bots }) {
 });
 
 function duration(seconds) {
+  if (seconds < 60) return seconds + '秒';
   const minutes = Math.floor(seconds / 60);
   return seconds >= 3600
     ? Math.floor(minutes / 60) + '小时' + (minutes % 60) + '分钟'
