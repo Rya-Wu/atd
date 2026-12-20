@@ -11,12 +11,14 @@ const CF_UNICODETEXT: u32 = 13;
 struct State {
     requested: Option<(u32, u32)>,
     active: Option<u32>,
+    delivered: Option<u32>,
     running: bool,
     ready: Option<(u32, Value)>,
 }
 static STATE: Mutex<State> = Mutex::new(State {
     active: None,
     requested: None,
+    delivered: None,
     running: false,
     ready: None,
 });
@@ -41,6 +43,7 @@ pub fn take(request: u32) -> Option<Value> {
         return None;
     }
     state.active = None;
+    state.delivered = Some(version);
     Some(value)
 }
 
@@ -48,10 +51,13 @@ pub fn start(h: HWND, request: u32) {
     let Ok(mut state) = STATE.lock() else { return };
     let version = sequence();
     state.ready = None;
-    state.active = Some(request);
-    if version == 0 {
+    state.requested = None;
+    state.active = None;
+    // A fresh copy has a new sequence even when its contents are identical.
+    if version == 0 || state.delivered == Some(version) {
         return;
     }
+    state.active = Some(request);
     state.requested = Some((version, request));
     if state.running {
         return;

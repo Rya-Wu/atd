@@ -10,9 +10,7 @@ import {
   ContextMenuTrigger,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
 } from '@atd/ui/components/context-menu';
-import { Languages, BookOpenText, ListChecks } from 'lucide-react';
 import { Fragment, memo, useState, useRef } from 'react';
 import { Badge } from '@atd/ui/components/badge';
 import { Button } from '@atd/ui/components/button';
@@ -188,7 +186,6 @@ export function Transcript({
   restoreFailed,
   progress,
   resumeRun,
-  applySelection,
 }) {
   const groups = turnActivities(
     lines,
@@ -365,21 +362,6 @@ export function Transcript({
             <Copy />
             {whole ? '复制整条消息' : '复制选区'}
           </ContextMenuItem>
-          <ContextMenuSeparator />
-          {[
-            [Languages, '中英互译', 'translate'],
-            [BookOpenText, '解释内容', 'explain'],
-            [ListChecks, '整理要点', 'extract'],
-          ].map(([Glyph, label, op]) => (
-            <ContextMenuItem
-              key={op}
-              disabled={busy || !!approval}
-              onSelect={() => applySelection(op, chosen.current)}
-            >
-              <Glyph />
-              {label}
-            </ContextMenuItem>
-          ))}
         </ContextMenuContent>
       </ContextMenu>
     </ScrollArea>

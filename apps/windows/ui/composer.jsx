@@ -113,6 +113,22 @@ export function Composer({
   function keyDown(e) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (commands.navigate(e)) return;
+    if (
+      bot.id &&
+      !blocked &&
+      e.key === 'Backspace' &&
+      !e.repeat &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      e.currentTarget.selectionStart === 0 &&
+      e.currentTarget.selectionEnd === 0
+    ) {
+      e.preventDefault();
+      controls.resetBot();
+      return;
+    }
     if (offer && e.key === 'Escape') {
       e.preventDefault();
       rejectHint();
@@ -393,8 +409,9 @@ export function Composer({
             <>
               <LauncherPreview
                 key={revision}
-                {...{ material, image, busy, removeImage }}
-                reading={ocrState === 'working'}
+                {...{ material, image, removeImage }}
+                busy={busy && !controls.detached && !controls.loadingWorkspace}
+                pasting={pasting}
                 removeText={() => quote(null)}
                 onPreview={setPreviewing}
               />

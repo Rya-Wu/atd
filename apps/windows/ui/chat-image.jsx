@@ -96,9 +96,6 @@ export function ChatImage({ src, alt, kind = 'assistant', onPreview }) {
           </span>
         </Button>
       </DialogTrigger>
-      {kind === 'launcher' && (
-        <span className="min-w-0 truncate text-xs">图片{dimensions && ' · ' + dimensions}</span>
-      )}
       <DialogContent
         className="flex max-w-6xl flex-col gap-2 bg-background p-3"
         showCloseButton={false}

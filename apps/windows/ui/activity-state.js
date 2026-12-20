@@ -1,3 +1,5 @@
+import { embeddedImage } from './image-source';
+
 export function updateActivity(lines, step) {
   const last = lines.at(-1);
   const steps = last?.steps ? [...last.steps] : [];
@@ -69,12 +71,18 @@ export function turnAttachments(lines, pending) {
       pictures.push(...line.pictures);
     if (line.steps) {
       docs.push(...documents(line.steps));
-      for (const step of line.steps)
-        if (step.name === 'attach_image' && step.state === 'done') pictures.push(step.output);
+      for (const step of line.steps) {
+        if (step.state !== 'done' || !embeddedImage(step.output)) continue;
+        if (
+          step.name === 'attach_image' ||
+          (step.name === 'browser' && argsOf(step).action === 'screenshot')
+        )
+          pictures.push(step.output);
+      }
     }
     if (lines[i + 1]?.role === 'user' || i === lines.length - 1) {
       if ((docs.length || pictures.length) && !line.streaming && (i < lines.length - 1 || !pending))
-        result.set(i, { docs, pictures });
+        result.set(i, { docs, pictures: [...new Set(pictures)] });
       docs = [];
       pictures = [];
     }

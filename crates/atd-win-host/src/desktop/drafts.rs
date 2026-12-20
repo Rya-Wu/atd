@@ -55,7 +55,7 @@ impl App {
 
     pub(super) fn web_files(&mut self) {
         self.drafts.revision = self.drafts.revision.wrapping_add(1);
-        self.post(json!({"type":"files","paths":self.files,"image":self.image,
+        self.post(json!({"type":"files","quick":self.drafts.last_quick,"paths":self.files,"image":self.image,
             "folder":self.root,"revision":self.drafts.revision}));
     }
 
@@ -201,7 +201,7 @@ impl App {
                 self.drafts.revision = self.drafts.revision.wrapping_add(1);
                 true
             };
-            self.post(json!({"type":"pasteDone","ok":accepted,"revision":self.drafts.revision}));
+            self.post(json!({"type":"pasteDone","quick":self.drafts.last_quick,"ok":accepted,"revision":self.drafts.revision}));
             if !accepted {
                 self.web_files();
             }

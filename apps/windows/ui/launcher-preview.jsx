@@ -7,7 +7,7 @@ export function LauncherPreview({
   material,
   image,
   busy,
-  reading,
+  pasting,
   removeImage,
   removeText,
   onPreview,
@@ -21,9 +21,7 @@ export function LauncherPreview({
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1 text-xs">
             <Clipboard className="size-3.5 shrink-0" />
-            <span className="mr-auto truncate">
-              {material.label || '引用'} · {material.source || '文本'}
-            </span>
+            <span className="mr-auto truncate">{material.source}</span>
             <Button
               size="xs"
               variant="ghost"
@@ -62,7 +60,7 @@ export function LauncherPreview({
             className="ml-auto"
             variant="ghost"
             aria-label="移除图片"
-            disabled={busy || reading}
+            disabled={busy || pasting}
             onClick={removeImage}
           >
             <X />

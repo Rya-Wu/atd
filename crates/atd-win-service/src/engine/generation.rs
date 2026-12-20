@@ -46,6 +46,9 @@ pub(super) fn answer(
         {
             guidance.push_str(" 用户要求在对话里发送本机图片时，使用 attach_image。路径不明确时先查目录，不要只给文件路径或声称无法发送。仅在工具成功后确认已附图。");
         }
+        if !schemas.is_empty() {
+            guidance.push_str(" 最终回复简述结果和本轮实际交付的图片、文档或文件，说明各产物的内容。成功的浏览器截图和附图会自动显示在正文末尾，无需重复附加。不要声称失败的操作已交付。");
+        }
         let limit = gateway::input_limit(&s.dir)?;
         if schemas
             .iter()

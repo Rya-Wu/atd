@@ -121,6 +121,7 @@ export function App() {
     waitingImage = useRef(null),
     selectionSend = useRef(null),
     formatJob = useRef(null),
+    latestQuick = useRef(0),
     ocrImage = useRef(null),
     pendingEdit = useRef(null),
     current = useRef(null),
@@ -833,7 +834,9 @@ export function App() {
     setDrawer(false);
     advise(null);
     pick('');
+    latestQuick.current = v.request;
     setQuick(v.request);
+    recognition('');
     if (!launcher) rememberView(view);
     menu('');
     open('');
@@ -1135,7 +1138,7 @@ export function App() {
           clipboard &&
           !pasting &&
           (!req || req.detached || req.op === 'workspace') &&
-          (!v.request || v.request === quick) &&
+          v.request === latestQuick.current &&
           !draft &&
           !material &&
           (!returnTo || !!task) &&
@@ -1158,6 +1161,7 @@ export function App() {
         if (!document.querySelector('[role=dialog]')) input.current?.focus();
         break;
       case 'pasteDone':
+        if (v.quick !== latestQuick.current) break;
         setRevision(v.revision);
         if (!v.ok) {
           selectionSend.current = null;
@@ -1233,6 +1237,7 @@ export function App() {
         restoreText();
         break;
       case 'files':
+        if (v.quick !== latestQuick.current) break;
         advise(null);
         if (v.image || v.paths.length || v.folder) dismissHint();
         setRevision(v.revision);
@@ -1602,6 +1607,7 @@ export function App() {
         folder,
         opening: activity?.op === 'open',
         detached: activity?.detached,
+        loadingWorkspace: activity?.op === 'workspace',
         resumeWork,
         revision,
         title,
@@ -1630,6 +1636,7 @@ export function App() {
         blocked,
         bot,
         switchBot,
+        resetBot: () => switchBot(base),
         model,
         data,
         switchModel,
@@ -1747,7 +1754,6 @@ export function App() {
                       bot,
                       bots,
                       viewAttachment,
-                      applySelection,
                       notice,
                     }}
                     earlier={earlier}
