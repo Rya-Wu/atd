@@ -115,6 +115,24 @@ impl App {
             }
             return true;
         }
+        if op == "memberChat" {
+            if let Some(request) = v["request"].as_u64() {
+                if let Some(task) = self.task
+                    && task.to_string() == field("task")
+                {
+                    self.query(
+                        Action::Member {
+                            task,
+                            data: field("text"),
+                        },
+                        request,
+                    );
+                } else {
+                    self.post(json!({"type":"query","request":request,"error":"会话已切换，请重新打开成员。"}));
+                }
+            }
+            return true;
+        }
         if op == "previewInput" {
             if let Some(request) = v["request"].as_u64() {
                 let path = field("text");

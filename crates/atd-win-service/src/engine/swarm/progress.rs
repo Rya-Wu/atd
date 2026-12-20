@@ -22,29 +22,47 @@ impl Team {
         self.graph(s, task, phase, emit)
     }
 
-    pub(in crate::engine) fn steer(&mut self, target: Option<usize>, note: &str) -> Result<()> {
+    pub(in crate::engine) fn steer(&mut self, target: Option<usize>, note: &str) -> Result<bool> {
         if let Some(index) = target {
             let worker = self.workers.get_mut(index).ok_or("分支不存在")?;
-            worker.revision += 1;
+            // A queued signal can race the last response. Once its ports have
+            // been resolved the node may already have triggered another effect.
+            if let Some(plan) = &self.flow
+                && (plan.ports[index].is_some()
+                    || worker.bot.is_none()
+                    || !matches!(
+                        worker.state.as_str(),
+                        "working" | "approved" | "queued" | "blocked" | "done"
+                    ))
+            {
+                return Ok(false);
+            }
+            worker.guide(note);
             worker.guidance = excerpt(&format!("{}\n用户补充：{note}", worker.guidance), 8192);
-            worker.revise(&self.goal, note);
+            worker.revise(&self.goal, note, self.flow.is_some());
             self.events
                 .push(format!("{} · 已接收补充要求", worker.name));
         } else {
+            if self.flow.is_some() {
+                return Ok(false);
+            }
             self.goal.push_str(&format!("\n用户补充：{note}"));
             for worker in &mut self.workers {
-                worker.revise(&self.goal, note);
+                if worker.can_steer(false) {
+                    worker.guide(note);
+                }
+                worker.revise(&self.goal, note, false);
             }
             self.events.push("协调员已更新任务要求".into());
         }
         self.review.clear();
         self.review_skipped = false;
-        Ok(())
+        Ok(true)
     }
 }
 
 impl Worker {
-    fn revise(&mut self, goal: &str, note: &str) {
+    fn revise(&mut self, goal: &str, note: &str, fixed: bool) {
         // A correction is neither permission to retry a failed call nor a
         // way to revive a denied source. Recheck policy before every rerun.
         if matches!(self.state.as_str(), "skipped" | "approval") {
@@ -55,7 +73,16 @@ impl Worker {
         if self.state == "error" && !revoked {
             return;
         }
-        self.state = if revoked { "skipped" } else { "queued" }.into();
+        // A fixed node re-enters dependency resolution. Never reuse a source
+        // permission for a changed job or reinterpret its explicit source as a keyword.
+        self.state = if fixed {
+            "blocked"
+        } else if revoked {
+            "skipped"
+        } else {
+            "queued"
+        }
+        .into();
         self.result.clear();
         self.tasks.clear();
         if let Some(step) = self

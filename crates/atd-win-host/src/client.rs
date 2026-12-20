@@ -31,6 +31,7 @@ fn exchange(action: Action, emit: &mut impl FnMut(Event), cancel: &AtomicBool) -
     }))?;
     let task_id = match &action {
         Action::Chat { task: Some(id), .. }
+        | Action::Member { task: id, .. }
         | Action::Earlier { task: id, .. }
         | Action::Continue { task: id }
         | Action::Compact { task: id }

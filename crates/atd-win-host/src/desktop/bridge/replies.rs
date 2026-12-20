@@ -33,6 +33,7 @@ impl App {
                     entries,
                     json,
                     bots,
+                    flows,
                 } => {
                     self.entries = entries;
                     let rows = self
@@ -40,7 +41,7 @@ impl App {
                         .iter()
                         .map(|(id, name)| (id.to_string(), name))
                         .collect::<Vec<_>>();
-                    self.post(json!({"type":"workspace","entries":rows,"config":json,"bots":bots,"opacity":opacity::saved(),"clipboard":import::enabled()}));
+                    self.post(json!({"type":"workspace","entries":rows,"config":json,"bots":bots,"flows":flows,"opacity":opacity::saved(),"clipboard":import::enabled()}));
                     self.web_files();
                 }
                 Event::Catalog {

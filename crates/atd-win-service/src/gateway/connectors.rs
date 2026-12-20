@@ -101,6 +101,20 @@ fn tenant_token(app: &str, secret: &str) -> Result<String> {
         .ok_or_else(|| "飞书未返回访问令牌".into())
 }
 
+pub(crate) fn send_text(token: &str, chat: &str, text: &str, uuid: &str) -> Result<String> {
+    let payload=json!({"receive_id":chat,"msg_type":"text","content":json!({"text":text}).to_string(),"uuid":uuid}).to_string();
+    let response = feishu(
+        "im/v1/messages?receive_id_type=chat_id",
+        Some(token),
+        payload.as_bytes(),
+    )?;
+    response["data"]["message_id"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "飞书未返回消息 ID，请确认发送结果".into())
+}
+
 pub(crate) fn history(chat: &str, token: &str, start: u64, end: u64, page: &str) -> Result<Value> {
     let mut route = format!(
         "im/v1/messages?container_id_type=chat&container_id={chat}&start_time={start}&end_time={end}&sort_type=ByCreateTimeAsc&page_size=50"

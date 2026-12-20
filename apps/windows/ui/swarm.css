@@ -466,3 +466,16 @@
 .fleet .station.error {
   border-color: var(--destructive);
 }
+.flow-run {
+  height: clamp(360px, 88cqw, 680px);
+  max-height: 72dvh;
+}
+.member-thread {
+  height: min(720px, 84dvh);
+}
+.member-done [data-slot='progress-indicator'] {
+  background: var(--status-green);
+}
+.member-running [data-slot='progress-indicator'] {
+  background: var(--ring);
+}

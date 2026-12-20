@@ -3,7 +3,7 @@ mod runner;
 mod sources;
 use super::*;
 use rusqlite::OptionalExtension;
-pub(crate) use sources::{local_source, source, source_label, sources};
+pub(crate) use sources::{local_source, send_text, sender, source, source_label, sources};
 use std::{
     io::Write,
     time::{SystemTime, UNIX_EPOCH},
@@ -80,7 +80,7 @@ fn rule(s: &Store, id: Id, command: &str) -> Result<Rule> {
     if prompt.trim().is_empty() || prompt.len() > 4096 {
         return Err(HELP.into());
     }
-    let (bot, body) = bot::route(s, prompt.trim(), false)?;
+    let (bot, body) = bot::route(s, prompt.trim())?;
     if body.is_empty() || bot.as_ref().is_some_and(|b| !b.background) {
         return Err("请填写任务内容，并为所选 Bot 开启后台权限".into());
     }

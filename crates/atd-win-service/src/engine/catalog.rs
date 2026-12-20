@@ -1,3 +1,4 @@
+mod pending;
 use super::*;
 use rusqlite::OptionalExtension;
 
@@ -32,8 +33,9 @@ pub(super) fn send(s: &Store, emit: &mut Sink<'_>) -> Result<()> {
             threads.insert(task.to_string(), space);
         }
     }
+    let pending = pending::summaries(s)?;
     let spaces =
-        json!({"permission":permission(s)?,"items":items,"selected":selected,"hints":hints,"threads":threads,"automated":automated}).to_string();
+        json!({"pending":pending,"permission":permission(s)?,"items":items,"selected":selected,"hints":hints,"threads":threads,"automated":automated}).to_string();
     emit(Event::Catalog {
         spaces,
         active,

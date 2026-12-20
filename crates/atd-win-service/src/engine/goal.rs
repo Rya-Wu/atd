@@ -11,19 +11,22 @@ pub(super) struct Goal {
 }
 
 impl Goal {
-    pub fn parse(raw: &str) -> Result<Option<Self>> {
+    pub fn parse(raw: &str) -> Result<(Option<Self>, &str)> {
         if raw.split_whitespace().next() != Some("/goal") {
-            return Ok(None);
+            return Ok((None, raw));
         }
         let target = raw.trim_start()["/goal".len()..].trim();
         if target.is_empty() {
             return Err("请在 /goal 后输入目标和验收条件".into());
         }
-        Ok(Some(Self {
-            target: target.into(),
-            round: 0,
-            gap: String::new(),
-        }))
+        Ok((
+            Some(Self {
+                target: target.into(),
+                round: 0,
+                gap: String::new(),
+            }),
+            target,
+        ))
     }
 }
 

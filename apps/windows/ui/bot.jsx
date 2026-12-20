@@ -5,6 +5,7 @@ import {
   DropdownMenuCheckboxItem,
 } from '@atd/ui/components/dropdown-menu';
 import { ChevronDown } from 'lucide-react';
+import { BotWork } from './bot-work';
 import { BotAvatar, AvatarField } from './bot-avatar';
 import { useState } from 'react';
 import { Question } from './question';
@@ -163,6 +164,7 @@ function BotList({ bots, edit, busy, switchBot }) {
 
 export function BotSettings({
   profiles,
+  botWork,
   bots,
   switchBot,
   manage,
@@ -173,7 +175,12 @@ export function BotSettings({
 }) {
   const [draft, edit] = useState(null);
   const [question, ask] = useState(null);
-  if (!draft) return <BotList {...{ bots, edit, busy, switchBot }} />;
+  if (!draft)
+    return (
+      <BotWork {...botWork} {...{ bots, busy, manage }}>
+        <BotList {...{ bots, edit, busy, switchBot }} />
+      </BotWork>
+    );
   const change = (field, value) => edit({ ...draft, [field]: value });
   const models = Array.from(
     new Set([...Object.values(profiles).map((p) => p.model), draft.model].filter(Boolean)),

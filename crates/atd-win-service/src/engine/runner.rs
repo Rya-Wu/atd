@@ -164,19 +164,8 @@ pub(super) fn drive(
         team.bind(op);
     }
     loop {
-        if run.steps >= 64 || run.repeats >= 3 {
-            return pause(
-                s,
-                task,
-                op,
-                &run,
-                emit,
-                if run.repeats >= 3 {
-                    "连续三次没有新进展，已暂停。"
-                } else {
-                    "本轮已完成 64 步，请核对进度后继续。"
-                },
-            );
+        if let Some(reason) = run.limit() {
+            return pause(s, task, op, &run, emit, reason);
         }
         run.save(
             s,
@@ -345,6 +334,14 @@ pub(super) fn drive(
         if !approval::allowed(s, &run, name, &args)? {
             return review::wait(s, task, op, run, call, preview, emit);
         }
+        let revision = if name == "atd_settings" {
+            Some(management::prepare_direct(s, &args)?)
+        } else {
+            None
+        };
         review::execute(s, task, op, &mut run, &call, &preview, emit)?;
+        if revision.is_some() && management::changed(s, &run, revision) {
+            return management::finish_change(s, task, op, emit);
+        }
     }
 }

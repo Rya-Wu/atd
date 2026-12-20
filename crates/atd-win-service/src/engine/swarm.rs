@@ -1,4 +1,11 @@
+mod consent;
+pub(super) use consent::validate;
 mod execution;
+mod fixed;
+mod history;
+mod paths;
+mod route;
+pub(super) use route::resolve;
 mod plan;
 mod progress;
 use super::*;
@@ -16,11 +23,15 @@ pub(super) struct Team {
     goal: String,
     manual: bool,
     #[serde(default)]
-    materials: String,
+    pub(super) materials: String,
     #[serde(default)]
     files: bool,
     #[serde(default)]
     picture: bool,
+    #[serde(default)]
+    flow: Option<fixed::Plan>,
+    #[serde(default)]
+    retried: std::collections::BTreeSet<usize>,
     workers: Vec<Worker>,
     review: String,
     #[serde(default)]
@@ -39,6 +50,8 @@ struct Worker {
     label: String,
     #[serde(default)]
     activity: Vec<Activity>,
+    #[serde(default)]
+    history: Vec<history::Message>,
     #[serde(default)]
     guidance: String,
     #[serde(default)]
@@ -60,6 +73,8 @@ impl Team {
             files,
             picture,
             manual,
+            flow: None,
+            retried: Default::default(),
             workers: vec![],
             review: String::new(),
             review_skipped: false,
@@ -73,12 +88,18 @@ impl Team {
             .enumerate()
             .map(|(idx, w)| {
                 json!({"id":idx,"name":w.name,"task":w.task,"state":w.state,
+                "retry":w.state=="approval"&&self.flow.as_ref().is_some_and(|p|p.retry==Some(idx)),
+                "botId":w.bot.as_ref().map(|b|&b.name),
+                "nodeId":self.flow.as_ref().map(|p|p.graph.nodes[idx].id),
+                "kind":self.flow.as_ref().map(|p|&p.graph.nodes[idx].kind),
                 "source":w.source,"skills":w.bot.as_ref().map(|b|&b.skills),"detail":w.result,
+                "history":w.history,"canSteer":matches!(phase,"running"|"review")&&w.can_steer(self.flow.is_some()),
                 "activity":w.activity,"tasks":w.checklist(),"guidance":w.guidance,"revision":w.revision})
             })
             .collect();
         let graph = json!({"id":self.id,"run":self.operation,"phase":phase,"manual":self.manual,
-            "workers":workers,"events":self.events,"review":self.review,"reviewSkipped":self.review_skipped})
+            "blueprint":self.flow.as_ref().map(|p|&p.graph),
+            "flow":self.flow.as_ref().map(|p|&p.graph.cmd),"workers":workers,"events":self.events,"review":self.review,"reviewSkipped":self.review_skipped})
         .to_string();
         s.db.execute(
             "INSERT OR REPLACE INTO graphs VALUES(?,?)",
@@ -108,34 +129,14 @@ impl Team {
     }
 }
 
-pub(super) fn validate(s: &Store, run: &Run, args: &Value) -> Result<()> {
-    let w = worker(run, args)?;
-    if w.source.is_empty() {
-        if let Some(b) = &w.bot {
-            b.current(s)?;
-        }
-        return Ok(());
-    }
-    let b = w.bot.as_ref().ok_or("未绑定来源")?;
-    b.current(s)?;
-    if automation::source_label(s, &w.source)? != w.label
-        || !automation::sources(s)?.contains(&(w.source.clone(), b.name.clone()))
-    {
-        return Err("来源授权已变更".into());
-    }
-    Ok(())
-}
-fn worker<'a>(run: &'a Run, args: &Value) -> Result<&'a Worker> {
-    run.team
-        .as_ref()
-        .and_then(|t| t.workers.get(args["index"].as_u64()? as usize))
-        .filter(|w| w.state == "approval")
-        .ok_or_else(|| "审批已过期".into())
-}
-pub(super) fn decision(run: &mut Run, args: &Value, allow: bool) -> Result<()> {
-    worker(run, args)?;
+pub(super) fn decision(s: &Store, op: Id, run: &mut Run, args: &Value, allow: bool) -> Result<()> {
+    consent::worker(run, args)?;
     let t = run.team.as_mut().ok_or("无协作任务")?;
-    let w = &mut t.workers[args["index"].as_u64().ok_or("未知分支")? as usize];
+    let index = args["index"].as_u64().ok_or("未知分支")? as usize;
+    if t.flow.is_some() {
+        return fixed::decide(s, op, t, index, allow);
+    }
+    let w = &mut t.workers[index];
     let retry = !w.result.is_empty();
     w.state = if allow { "approved" } else { "skipped" }.into();
     t.events.push(format!(
@@ -160,6 +161,9 @@ pub(super) fn advance(
     emit: &mut Sink<'_>,
 ) -> Result<Option<&'static str>> {
     let t = run.team.as_mut().ok_or("缺少协作计划")?;
+    if t.flow.is_some() {
+        return fixed::advance(s, task, op, run, emit);
+    }
     if t.workers.is_empty() {
         t.graph(s, task, "planning", emit)?;
         let mut planned = t.clone();
@@ -181,7 +185,12 @@ pub(super) fn advance(
         return Ok(None);
     }
     let policy = run.scope.policy(s)?;
-    for w in &mut t.workers {
+    for (i, w) in t.workers.iter_mut().enumerate() {
+        if policy == Policy::Full && w.state == "error" && t.retried.insert(i) {
+            w.state = "queued".into();
+            w.log("自动重试", "done", "", "本轮只读分支仅自动重试一次");
+            t.events.push(format!("{} · 自动重试一次", w.name));
+        }
         // Restoring an interrupted operation may leave work in flight. Only
         // incomplete read-only branches are eligible to resume.
         if w.state == "working" {
@@ -218,7 +227,7 @@ pub(super) fn advance(
         .workers
         .iter_mut()
         .enumerate()
-        .find(|(_, w)| matches!(w.state.as_str(), "queued" | "error"))
+        .find(|(_, w)| w.state == "queued" || policy != Policy::Full && w.state == "error")
     {
         let mut preview = format!("{} · {}{}", w.name, w.task, w.guidance);
         if !w.result.is_empty() {

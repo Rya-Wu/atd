@@ -16,6 +16,7 @@ const css =
   '\n' +
   fs.readFileSync('theme.css', 'utf8') +
   fs.readFileSync('swarm.css', 'utf8') +
+  fs.readFileSync('flow-editor.css', 'utf8') +
   '\n@source "./*.jsx";\n@source "./node_modules/streamdown/dist/*.js";\n@source "../../../packages/ui/src/components";';
 const sheet = execFileSync(deps + '/.bin/tailwindcss', ['-i', '-', '--minify'], {
   input: css,

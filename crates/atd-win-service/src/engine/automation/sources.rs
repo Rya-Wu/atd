@@ -249,3 +249,26 @@ pub(crate) fn source(s: &Store, kind: &str, bot: &Bot) -> Result<String> {
         gateway::input_limit(&s.dir)?.saturating_mul(2),
     )
 }
+
+pub(crate) fn sender(s: &Store, target: &str) -> Result<String> {
+    let rule = configured(s, "feishu")?;
+    if rule.path != target {
+        return Err("请核对自动化中已授权的飞书目标群".into());
+    }
+    Ok(format!("飞书应用 {} · 授权 {}", rule.source, rule.version))
+}
+
+pub(crate) fn send_text(
+    s: &Store,
+    target: &str,
+    binding: &str,
+    body: &str,
+    uuid: &str,
+) -> Result<String> {
+    let rule = configured(s, "feishu")?;
+    if sender(s, target)? != binding || body.trim().is_empty() {
+        return Err("飞书目标群与已授权配置不符，或正文为空".into());
+    }
+    let token = connectors::token(rule.version, &rule.source, &rule.path, rule.mentions_only)?;
+    connectors::send_text(&token, target, body, uuid)
+}

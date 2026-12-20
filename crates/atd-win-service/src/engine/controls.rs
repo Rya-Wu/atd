@@ -36,9 +36,52 @@ pub(super) fn submit(
     if !pause && (text.trim().is_empty() || text.len() > 32768) {
         return acknowledge(emit, reject, "补充要求为空或过长");
     }
+    if let Some(call) = target.and_then(|key| key.strip_prefix("call:")) {
+        // The run remains in verify throughout. A signal must not reopen a
+        // completed tool call or be picked up by the parent conversation.
+        let queued = !pause
+            && !call.is_empty()
+            && text.len() <= 8192
+            && s.db
+                .execute(
+                    "UPDATE runs SET data=json_insert(data,'$.specialist.notes[#]',?4)
+             WHERE task=?1 AND operation=?2 AND state='verify'
+             AND json_extract(data,'$.specialist.id')=?3
+             AND json_array_length(data,'$.specialist.notes')<16",
+                    params![task.get(), op.get(), call, text],
+                )
+                .map_err(error)?
+                == 1;
+        return if queued {
+            acknowledge(emit, "workerQueued", "已排队，当前步骤结束后应用。")
+        } else {
+            acknowledge(emit, reject, "成员已结束或引导队列已满，内容未发送。")
+        };
+    }
     // Targeting belongs to the transport. User text, including strings that
     // look like control packets, is never parsed as a routing instruction.
     let tx = s.write_tx()?;
+    if !pause
+        && target.is_none()
+        && tx
+            .query_row(
+                "SELECT data FROM runs WHERE task=? AND operation=?",
+                params![task.get(), op.get()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(error)?
+            .is_some_and(|data| {
+                serde_json::from_str::<Value>(&data).is_ok_and(|v| !v["team"]["flow"].is_null())
+            })
+    {
+        drop(tx);
+        return acknowledge(
+            emit,
+            reject,
+            "请在成员会话中引导正在执行的 Bot，或暂停编排。",
+        );
+    }
     let (note, state, message) = if let Some(target) = target {
         let index = target.parse::<usize>().map_err(error)?;
         let graph = tx
@@ -59,14 +102,7 @@ pub(super) fn submit(
             .as_ref()
             .filter(|g| g["run"] == id && matches!(g["phase"].as_str(), Some("running" | "review")))
             .and_then(|g| g["workers"].get(index))
-            .filter(|w| {
-                !pause
-                    && w["id"] == index
-                    && matches!(
-                        w["state"].as_str(),
-                        Some("working" | "queued" | "done" | "approved")
-                    )
-            });
+            .filter(|w| !pause && w["id"] == index && w["canSteer"] == true);
         let Some(name) = worker.and_then(|w| w["name"].as_str()) else {
             drop(tx);
             return acknowledge(emit, reject, "该分支已停止接收要求，请在主对话中继续。");
@@ -162,6 +198,7 @@ pub(super) fn poll(
     drop(q);
     let mut pause = false;
     let mut applied = vec![];
+    let mut refused = vec![];
     let mut updated = false;
     for (note, stop) in &rows {
         if *stop {
@@ -184,10 +221,15 @@ pub(super) fn poll(
             Cell::Blob(packet) => {
                 let (index, note): (usize, String) =
                     serde_json::from_slice(packet).map_err(error)?;
-                run.team
+                if !run
+                    .team
                     .as_mut()
                     .ok_or("协作任务已结束")?
-                    .steer(Some(index), &note)?;
+                    .steer(Some(index), &note)?
+                {
+                    refused.push(index);
+                    continue;
+                }
             }
             _ => return Err("无效的补充要求".into()),
         }
@@ -213,6 +255,13 @@ pub(super) fn poll(
         )?;
     }
     tx.commit().map_err(error)?;
+    for index in refused {
+        emit(Event::Progress {
+            run: format!("{op}:worker:{index}"),
+            state: "workerRejected".into(),
+            text: "该节点已结束，未应用引导。".into(),
+        })?;
+    }
     for note in applied {
         status(emit, op, "applied", note)?;
     }
@@ -226,4 +275,41 @@ pub(super) fn poll(
     } else {
         Poll::Idle
     })
+}
+
+// Persist the mailbox beside the operation checkpoint. Review::record replaces
+// that checkpoint after consuming the tool result. Never retry the tool itself.
+pub(super) fn open_member(s: &Store, task: Id, op: Id, id: &str) -> Result<()> {
+    if s.db.execute(
+        "UPDATE runs SET data=json_set(data,'$.specialist',json_object('id',?3,'notes',json_array()))
+         WHERE task=?1 AND operation=?2 AND state='verify' AND json_type(data,'$.specialist') IS NULL",
+        params![task.get(),op.get(),id],
+    ).map_err(error)?!=1{return Err("子代理任务已变化".into());}
+    Ok(())
+}
+
+pub(super) fn drain_member(
+    s: &Store,
+    task: Id,
+    op: Id,
+    id: &str,
+    close: bool,
+) -> Result<Vec<String>> {
+    let tx = s.write_tx()?;
+    let raw:String=tx.query_row(
+        "SELECT json_extract(data,'$.specialist.notes') FROM runs
+         WHERE task=?1 AND operation=?2 AND state='verify' AND json_extract(data,'$.specialist.id')=?3",
+        params![task.get(),op.get(),id],|r|r.get(0),
+    ).map_err(error)?;
+    let notes: Vec<String> = serde_json::from_str(&raw).map_err(error)?;
+    // Draining the last revision and closing its mailbox must be atomic.
+    let sql = if close || notes.is_empty() {
+        "UPDATE runs SET data=json_remove(data,'$.specialist') WHERE task=? AND operation=?"
+    } else {
+        "UPDATE runs SET data=json_set(data,'$.specialist.notes',json_array()) WHERE task=? AND operation=?"
+    };
+    tx.execute(sql, params![task.get(), op.get()])
+        .map_err(error)?;
+    tx.commit().map_err(error)?;
+    Ok(notes)
 }

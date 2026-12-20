@@ -222,7 +222,7 @@ impl Run {
     pub(in crate::engine) fn invalidate_checks(&mut self) {
         self.work.invalidate();
         // A later edit makes old checks stale, but never authorizes re-execution.
-        // A new call ID and a new explicit approval are both required.
+        // A fresh call must pass the current approval policy.
         for key in &self.work.validation.stale {
             self.writes.remove(key);
         }

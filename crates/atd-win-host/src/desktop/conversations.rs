@@ -82,6 +82,16 @@ impl App {
             .position(|turn| Arc::ptr_eq(&turn.cancel, &token))?;
         match *reply {
             Reply::Message(event) => {
+                let id = self.parked[index].task.to_string();
+                match &event {
+                    Event::Swarm { graph } => {
+                        self.post(json!({"type":"backgroundGraph","id":id,"graph":graph}))
+                    }
+                    Event::Bot { name } => {
+                        self.post(json!({"type":"backgroundBot","id":id,"name":name}))
+                    }
+                    _ => {}
+                }
                 let events = &mut self.parked[index].events;
                 if let (Some(Event::Delta { text }), Event::Delta { text: next }) =
                     (events.last_mut(), &event)

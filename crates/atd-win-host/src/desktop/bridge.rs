@@ -329,6 +329,8 @@ fn allowed_command(text: &str) -> bool {
         "mcp toggle ",
         "mcp save ",
         "mcp remove ",
+        "flow save ",
+        "flow remove ",
         "bot save ",
         "bot remove ",
         "skill show ",

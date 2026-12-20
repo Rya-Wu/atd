@@ -3,13 +3,13 @@ use catalog::Policy;
 
 pub(super) fn allowed(s: &Store, run: &Run, name: &str, args: &Value) -> Result<bool> {
     let policy = run.scope.policy(s)?;
-    if name == "atd_settings" {
-        // Persistent configuration and disclosure of private instructions require direct review.
-        return Ok(args["action"] == "list"
-            && matches!(args["area"].as_str(), Some("bot" | "skill" | "command")));
-    }
     if policy == Policy::Full {
         return Ok(true);
+    }
+    if name == "atd_settings" {
+        // In Ask and Auto, keep persistent changes and private instructions interactive.
+        return Ok(args["action"] == "list"
+            && matches!(args["area"].as_str(), Some("bot" | "skill" | "command")));
     }
     if run.retry(name, args) || run.recheck(name, args) {
         return Ok(false);

@@ -41,6 +41,13 @@ pub(crate) fn input(args: &Value) -> Result<(&str, &str)> {
     Ok((role, question))
 }
 
+pub(crate) fn approved_model(dir: &Path, reads: bool) -> Result<String> {
+    let state = load(dir)?;
+    let p = state.config.active()?;
+    Ok(p.route(if reads { &p.tool_model } else { &p.agent_model })
+        .model)
+}
+
 pub fn preview(dir: &Path, args: &Value) -> Result<String> {
     let (role, q) = input(args)?;
     let state = load(dir)?;
@@ -57,10 +64,6 @@ pub fn preview(dir: &Path, args: &Value) -> Result<String> {
         p.base_url,
         p.route(model).model
     ))
-}
-
-pub fn run(dir: &Path, args: &Value, approval: &str) -> Result<String> {
-    run_with_events(dir, args, approval, &mut |_| Ok(()))
 }
 
 pub fn run_with_events(

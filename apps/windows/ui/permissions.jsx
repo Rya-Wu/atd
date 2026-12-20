@@ -25,7 +25,7 @@ const modes = {
   full: [
     ShieldAlert,
     '完全权限',
-    '无需逐次批准。命令可访问和修改当前账户有权限的文件，包括工作区外的文件。',
+    '普通会话直接执行已授权的工具和设置变更，可修改工作区外的文件。编排中的人工审批仍需确认。',
   ],
 };
 export function Permissions({ spaces, spaceAction, busy, selectTab, clipboard, setClipboard }) {
@@ -50,7 +50,7 @@ export function Permissions({ spaces, spaceAction, busy, selectTab, clipboard, s
               if (mode !== 'full') return spaceAction('mode', '', mode);
               ask({
                 title: '允许完全权限？',
-                text: '所有会话都将直接执行已授权的终端、文件和浏览器操作，包括未选择工作区的会话。',
+                text: '所有会话的新请求都可以直接运行命令、修改文件、操作浏览器及更改模型和自动化设置。系统权限和 Bot 授权仍有效，已有待审批请求不会自动放行。',
                 action: '允许完全权限',
                 answer: (ok) => {
                   if (ok) spaceAction('mode', '', mode);

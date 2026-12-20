@@ -276,12 +276,34 @@ pub(super) fn execute(
             entries: s.history()?,
             json: gateway::settings(&s.dir)?,
             bots: library::manage(s, "bot list")?,
+            flows: library::flow::list(s)?,
         })?;
     }
     Ok(result)
 }
 
-pub(super) fn finish_change(s: &Store, task: Id, op: Id, emit: &mut Sink<'_>) -> Result<()> {
+pub(super) fn prepare_direct(s: &Store, args: &Value) -> Result<String> {
+    let revision = gateway::fingerprint(&s.dir)?;
+    if args["area"] == "model" && args["action"] != "list" {
+        concurrency::exclusive(s)?;
+        if gateway::fingerprint(&s.dir)? != revision {
+            return Err("连接已改变，请重新发起。".into());
+        }
+    }
+    Ok(revision)
+}
+
+pub(super) fn changed(s: &Store, run: &Run, revision: Option<String>) -> bool {
+    gateway::fingerprint(&s.dir).ok() != revision
+        || run.bot.as_ref().is_some_and(|b| b.current(s).is_err())
+}
+
+pub(super) fn finish_change(
+    s: &Store,
+    task: Id,
+    op: Id,
+    emit: &mut Sink<'_>,
+) -> Result<&'static str> {
     let text = "当前连接或 Bot 配置已变更。本轮已结束，请查看上方操作结果。".to_string();
     let tx = s.write_tx()?;
     s.write_record(task, &json!({"role":"assistant","content":text}), op)?;
@@ -290,5 +312,5 @@ pub(super) fn finish_change(s: &Store, task: Id, op: Id, emit: &mut Sink<'_>) ->
     tx.commit().map_err(error)?;
     emit(Event::Delta { text })?;
     controls::status(emit, op, "done", "")?;
-    finish(s, op, Ok("completed"))
+    Ok("completed")
 }

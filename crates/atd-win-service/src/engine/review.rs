@@ -124,14 +124,11 @@ pub(super) fn decide(
         return controls::status(emit, op, "stopped", "已拒绝操作");
     }
     if team {
-        swarm::decision(&mut run, &args, allow)?;
+        swarm::decision(s, op, &mut run, &args, allow)?;
     } else {
         execute(s, task, op, &mut run, &p.call, &p.preview, emit)?;
-        if name == "atd_settings"
-            && (gateway::fingerprint(&s.dir).ok() != p.revision
-                || run.bot.as_ref().is_some_and(|b| b.current(s).is_err()))
-        {
-            return management::finish_change(s, task, op, emit);
+        if name == "atd_settings" && management::changed(s, &run, p.revision) {
+            return finish(s, op, management::finish_change(s, task, op, emit));
         }
     }
     finish(s, op, runner::drive(s, task, op, run, None, emit))
@@ -232,8 +229,9 @@ pub(super) fn execute(
     activity::stage(call, "working", "执行中", emit)?;
     let mut logged_call = call.clone();
     let result = match name {
-        "spawn_agent" => swarm::specialist::execute(s, task, run, &mut logged_call, preview, emit),
-        "delegate" => gateway::agents::run(&s.dir, &args, preview),
+        "spawn_agent" | "delegate" => {
+            swarm::specialist::execute(s, task, op, run, &mut logged_call, preview, emit)
+        }
         "remember" => library::remember(s, &args),
         "atd_settings" => management::execute(s, task, op, &args, preview, emit),
         _ if approval::resource(name, &args) => tools::skill_file(

@@ -99,6 +99,7 @@ pub(super) fn manage(s: &Store, command: &str) -> Result<String> {
             )?;
         }
         "remove" => {
+            super::flow::check_remove(s, rest)?;
             s.db.execute("DELETE FROM library WHERE kind='bot' AND name=?", [rest])
                 .map_err(error)?;
         }
@@ -132,9 +133,11 @@ impl Bot {
     pub fn has(&self, cap: &str) -> bool {
         cap == "browser" || self.caps.iter().any(|c| c == cap)
     }
-    fn score(&self, lower: &str) -> usize {
+    pub(crate) fn score(&self, lower: &str) -> usize {
         self.keywords
             .iter()
+            .chain(&self.skills)
+            .chain(std::iter::once(&self.name))
             .filter(|k| lower.contains(&k.to_lowercase()))
             .map(|k| k.chars().count())
             .sum()
@@ -150,11 +153,15 @@ impl Bot {
         Ok(())
     }
     pub fn current(&self, s: &Store) -> Result<()> {
+        self.unchanged(s)?;
+        self.check(s)
+    }
+    pub fn unchanged(&self, s: &Store) -> Result<()> {
         let stored = get(s, "bot", &self.name)?.ok_or("Bot removed")?;
         if &serde_json::from_str::<Self>(&stored).map_err(error)? != self {
             return Err("Bot changed. Review again.".into());
         }
-        self.check(s)
+        Ok(())
     }
     pub fn enables(&self, tool: &str) -> bool {
         match tool {
@@ -198,7 +205,7 @@ impl Bot {
     }
 }
 
-pub fn route<'a>(s: &Store, text: &'a str, automatic: bool) -> Result<(Option<Bot>, &'a str)> {
+pub fn route<'a>(s: &Store, text: &'a str) -> Result<(Option<Bot>, &'a str)> {
     let (bot, text) = if let Some(invocation) = text.trim_start().strip_prefix('@') {
         let (name, body) = split(invocation);
         let data =
@@ -207,14 +214,6 @@ pub fn route<'a>(s: &Store, text: &'a str, automatic: bool) -> Result<(Option<Bo
             Some(serde_json::from_str::<Bot>(&data).map_err(error)?),
             body,
         )
-    } else if automatic && !text.trim_start().starts_with('/') {
-        let lower = text.to_lowercase();
-        let best = list(s)?
-            .into_iter()
-            .map(|b| (b.score(&lower), b))
-            .filter(|(n, _)| *n > 0)
-            .max_by_key(|(n, _)| *n);
-        (best.map(|(_, bot)| bot), text)
     } else {
         (None, text)
     };

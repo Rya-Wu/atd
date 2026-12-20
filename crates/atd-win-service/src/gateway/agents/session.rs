@@ -52,6 +52,15 @@ impl Agent {
         })
     }
 
+    pub(crate) fn for_bot(dir: &Path, model: &str) -> Result<Self> {
+        let mut agent = Self::new(dir)?;
+        if !model.is_empty() {
+            agent.profile.agent_model = model.to_owned();
+            agent.profile.tool_model = model.to_owned();
+        }
+        Ok(agent)
+    }
+
     fn route(&self, tools: &[Value], max: usize) -> (Profile, usize) {
         let p = &self.profile;
         let mut agent = if tools.is_empty() {

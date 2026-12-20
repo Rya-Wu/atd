@@ -1,0 +1,144 @@
+.flow-canvas {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+  cursor: grab;
+  background-color: color-mix(in srgb, var(--muted) 50%, var(--background));
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ring) 17%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+.flow-card {
+  --tone: var(--ring);
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--ring) 13%, var(--border));
+  border-radius: 14px;
+  box-shadow: 0 2px 5px var(--input);
+}
+.flow-card[data-type='bot'] {
+  --tone: var(--status-green);
+}
+.flow-card[data-type='if'] {
+  --tone: var(--ring);
+  border-color: color-mix(in srgb, var(--ring) 33%, transparent);
+}
+.flow-card[data-type='approve'] {
+  --tone: var(--status-amber);
+}
+.flow-card[data-type='end'] {
+  --tone: var(--status-green);
+}
+.flow-card[data-source='git'] {
+  --tone: var(--status-green);
+}
+.flow-card[data-source='feishu'] {
+  --tone: var(--status-blue);
+}
+.flow-card[data-source=''] {
+  --tone: color-mix(in srgb, var(--ring), var(--destructive) 35%);
+}
+.flow-card:hover,
+.flow-card:focus-within {
+  border-color: var(--ring);
+}
+.flow-card > div {
+  border-radius: 0 0 13px 13px;
+  overflow: hidden;
+  cursor: grab;
+}
+.flow-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+}
+.flow-port {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  cursor: crosshair;
+  display: grid;
+  place-items: center;
+}
+.flow-port[data-port] {
+  top: 100%;
+}
+.flow-port::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--background);
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--muted-foreground) 55%, var(--ring));
+}
+.flow-port:hover::before,
+.flow-port[aria-pressed='true']::before {
+  background: var(--ring);
+  border-color: var(--ring);
+}
+.flow-wire {
+  cursor: pointer;
+  color: color-mix(in srgb, var(--muted-foreground) 50%, var(--ring) 24%);
+}
+.flow-wire:hover,
+.flow-wire:focus {
+  color: var(--destructive);
+}
+.flow-card[data-progress] button {
+  cursor: pointer;
+}
+.flow-card[data-progress='skipped'] {
+  opacity: 0.65;
+}
+.flow-card[data-progress='done'] {
+  --tone: var(--status-green);
+}
+.flow-card[data-progress='approval'] {
+  --tone: var(--status-amber);
+  border-color: var(--tone);
+}
+.flow-card[data-progress='error'] {
+  --tone: var(--status-red);
+  border-color: var(--tone);
+}
+.flow-card[data-progress='working'] {
+  --tone: var(--ring);
+  border-color: var(--tone);
+}
+.flow-card[data-progress] span b.mr-1 {
+  color: var(--tone);
+}
+.flow-plane {
+  transform: var(--view);
+}
+.flow-card {
+  width: var(--width);
+  height: var(--height);
+  left: var(--x);
+  top: var(--y);
+}
+.flow-card > div > span {
+  order: var(--order);
+}
+.flow-port[data-port] {
+  left: var(--port);
+}
+.flow-card[data-progress='blocked'],
+.flow-card[data-progress='queued'] {
+  --tone: var(--muted-foreground);
+}

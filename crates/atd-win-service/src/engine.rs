@@ -7,6 +7,7 @@ mod controls;
 mod generation;
 mod goal;
 mod management;
+mod member;
 mod runner;
 mod swarm;
 use runner::Run;
@@ -81,6 +82,7 @@ pub fn dispatch(task: Id, op: Id, action: Action, emit: &mut Sink<'_>) -> Result
 fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) -> Result<()> {
     let dir = store.dir.clone();
     let info = match action {
+        Action::Member { task: id, data } if id == task => member::respond(store, task, &data)?,
         Action::Space {
             operation,
             id,
@@ -109,6 +111,7 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 entries: store.history()?,
                 json: gateway::settings(&dir)?,
                 bots: library::manage(store, "bot list")?,
+                flows: library::flow::list(store)?,
             })?;
             return catalog::send(store, emit);
         }
@@ -228,27 +231,12 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
             // Resolve commands from the instruction only. Pasted material is data, even
             // when it begins with @ or / or contains a routing keyword.
             let scope = catalog::Scope::start(store, task, workspace, root)?;
-            let (explicit, raw) = bot::route(store, &prompt, false)?;
-            let goal = goal::Goal::parse(raw)?;
-            let raw = goal.as_ref().map_or(raw, |g| g.target.as_str());
-            let swarm = goal::route(store, raw, goal.is_some(), explicit.as_ref())?;
-            let (bot, instruction) = if let Some(manual) = swarm {
-                (
-                    explicit,
-                    if manual {
-                        raw.trim_start().trim_start_matches("/swarm").trim()
-                    } else {
-                        raw
-                    },
-                )
-            } else if goal.is_some() {
-                (explicit, raw)
+            let flow = library::flow::route(store, &prompt)?;
+            let (bot, instruction, goal, swarm) = if let Some((_, demand)) = &flow {
+                (None, demand.as_str(), None, Some(true))
             } else {
-                bot::route(store, &prompt, true)?
+                swarm::resolve(store, &prompt, !files.is_empty(), image.is_some())?
             };
-            if swarm.is_some() && instruction.is_empty() {
-                return Err("请在 /swarm 后输入具体任务".into());
-            }
             let question = &prompt;
             let prompt = replay::combine(question, &material);
             if let Some(b) = &bot
@@ -259,6 +247,18 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                     b.name
                 ));
             }
+            let mut team = swarm.map(|manual| {
+                swarm::Team::new(
+                    instruction,
+                    manual,
+                    material.clone(),
+                    !files.is_empty(),
+                    image.is_some(),
+                )
+            });
+            if let (Some(team), Some((graph, _))) = (&mut team, &flow) {
+                team.fixed(store, graph.clone())?;
+            }
             let refs = replay::references(&files);
             let input = replay::Materials {
                 instruction,
@@ -266,7 +266,11 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 pasted: &material,
                 refs: &refs,
             };
-            let content = input.render(store, &material)?;
+            let content = if flow.is_some() {
+                Some(replay::combine(instruction, &material))
+            } else {
+                input.render(store, &material)?
+            };
             let (mut attachments, ranges) = replay::attachments(&dir, &files)?;
             let display_image = image
                 .as_ref()
@@ -282,15 +286,9 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
             if content.trim().is_empty() && image.is_none() {
                 return Err("Empty request".into());
             }
-            let team = swarm.map(|manual| {
-                swarm::Team::new(
-                    instruction,
-                    manual,
-                    format!("{material}{attachments}"),
-                    !files.is_empty(),
-                    display_image.is_some(),
-                )
-            });
+            if let Some(t) = &mut team {
+                t.materials.push_str(&attachments);
+            }
             store.claim(op, task)?;
             if prior.is_none() {
                 store.create(task, &prompt, &profile)?;

@@ -7,7 +7,7 @@ export async function copyText(text) {
 }
 
 let serial = 0;
-export function query(op, text, receive) {
+export function query(op, text, receive, task) {
   const request = ++serial;
   const clear = () => {
     clearTimeout(timer);
@@ -18,11 +18,14 @@ export function query(op, text, receive) {
     clear();
     receive(data);
   }
-  const timer = setTimeout(() => {
-    clear();
-    receive({ error: '读取超时，请重试' });
-  }, 10000);
+  const timer = setTimeout(
+    () => {
+      clear();
+      receive({ error: '读取超时，请重试' });
+    },
+    op === 'memberChat' ? 180000 : 10000,
+  );
   bridge?.addEventListener('message', listen);
-  post(op, text, { request });
+  post(op, text, { request, task });
   return clear;
 }

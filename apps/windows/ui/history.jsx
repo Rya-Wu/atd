@@ -110,7 +110,13 @@ function HistoryRow({
             )}
             <span className="truncate">{title}</span>
           </button>
-          {status && <output className="shrink-0 text-xs text-muted-foreground">{status}</output>}
+          {status === '待审批' ? (
+            <Badge variant="status" tone="amber" className="px-1.5">
+              待审批
+            </Badge>
+          ) : (
+            status && <output className="shrink-0 text-xs text-muted-foreground">{status}</output>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -149,25 +155,33 @@ export function Sidebar({
   const [renaming, rename] = useState(null);
   const [search, filter] = useState('');
   const [archived, archive] = useState(false);
+  const [onlyPending, filterPending] = useState(false);
+  const waiting = [...jobs, ...archivedJobs].filter(
+    ([, key]) => turnStates[key] === '待审批',
+  ).length;
+  const pending = onlyPending && waiting > 0;
   const groups = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     const bySpace = new Map();
-    (archived ? archivedJobs : jobs).forEach(([raw, key], index) => {
-      const { title, automated } = conversationTitle(raw, key, spaces);
-      if (
-        query &&
-        !raw.toLocaleLowerCase().includes(query) &&
-        !(automated && '自动化'.includes(query))
-      )
-        return;
-      const space = spaces.threads?.[key] || '';
-      if (!bySpace.has(space)) bySpace.set(space, []);
-      bySpace.get(space).push({ title, key, index, automated });
-    });
+    (pending ? [...jobs, ...archivedJobs] : archived ? archivedJobs : jobs).forEach(
+      ([raw, key], index) => {
+        if (pending && turnStates[key] !== '待审批') return;
+        const { title, automated } = conversationTitle(raw, key, spaces);
+        if (
+          query &&
+          !raw.toLocaleLowerCase().includes(query) &&
+          !(automated && '自动化'.includes(query))
+        )
+          return;
+        const space = spaces.threads?.[key] || '';
+        if (!bySpace.has(space)) bySpace.set(space, []);
+        bySpace.get(space).push({ title, key, index, automated });
+      },
+    );
     return [...spaces.items, { id: '', name: '普通对话' }]
       .map((space) => ({ ...space, rows: bySpace.get(space.id) || [] }))
-      .filter((space) => space.rows.length || (!archived && !query));
-  }, [archived, archivedJobs, jobs, search, spaces]);
+      .filter((space) => space.rows.length || (!pending && !archived && !query));
+  }, [archived, archivedJobs, jobs, search, spaces, pending, turnStates]);
   const Toggle = archived ? ArchiveRestore : Archive;
   const toggleLabel = archived ? '返回最近对话' : '查看已归档';
   return (
@@ -195,7 +209,7 @@ export function Sidebar({
               key={title}
               className="justify-start gap-2"
               variant="ghost"
-              disabled={blocked}
+              disabled={blocked && !(canBrowse && title === 'Bot')}
               onClick={() => show(title)}
             >
               <Icon />
@@ -222,6 +236,7 @@ export function Sidebar({
               title={toggleLabel}
               aria-label={toggleLabel}
               onClick={() => {
+                filterPending(false);
                 archive(!archived);
                 filter('');
               }}
@@ -229,6 +244,20 @@ export function Sidebar({
               <Toggle />
             </Button>
           </div>
+          {waiting > 0 && (
+            <Button
+              variant={pending ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={pending}
+              onClick={() => {
+                filterPending(!pending);
+                filter('');
+                collapse({});
+              }}
+            >
+              {pending ? '返回全部会话' : '待审批 · ' + waiting}
+            </Button>
+          )}
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
             <Input
@@ -255,14 +284,13 @@ export function Sidebar({
             <Collapsible
               key={group.id}
               className="grid min-w-0 gap-0.5"
-              open={!spaces.items.length || !collapsed[group.id]}
+              open={pending || !spaces.items.length || !collapsed[group.id]}
               onOpenChange={(open) => collapse((prev) => ({ ...prev, [group.id]: !open }))}
             >
               {spaces.items.length > 0 && (
                 <div className="group/project flex min-w-0 items-center gap-0.5">
                   {renaming === group.id ? (
                     <Input
-                      autoFocus
                       ref={selectTitle}
                       defaultValue={group.name}
                       maxLength={100}
@@ -338,12 +366,20 @@ export function Sidebar({
                     key={key}
                     title={title}
                     automated={automated}
-                    archived={archived}
+                    archived={pending ? index >= jobs.length : archived}
                     canBrowse={canBrowse}
                     status={turnStates[key]}
                     blocked={blocked}
-                    selected={!archived && id === index}
-                    select={() => (archived ? go('archive', index) : go(index))}
+                    selected={(pending || !archived) && id === index}
+                    select={() =>
+                      pending
+                        ? index >= jobs.length
+                          ? go('archive', index - jobs.length)
+                          : go(index)
+                        : archived
+                          ? go('archive', index)
+                          : go(index)
+                    }
                     action={(op, value) => historyAction(op, key, value)}
                   />
                 ))}

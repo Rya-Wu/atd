@@ -41,6 +41,7 @@ export function Settings({
   data,
   configure,
   bots,
+  botWork,
   switchBot,
   request,
   busy,
@@ -61,7 +62,16 @@ export function Settings({
     return (
       <BotSettings
         profiles={data.profiles || {}}
-        {...{ bots, switchBot, manage, busy, fieldClass, skills, servers }}
+        {...{
+          bots,
+          switchBot,
+          manage,
+          busy: botWork.blocked,
+          fieldClass,
+          skills,
+          servers,
+          botWork,
+        }}
       />
     );
   if (modal === '设置')

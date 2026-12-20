@@ -75,7 +75,7 @@ pub(super) fn manage(store: &Store, command: &str) -> Result<String> {
             }
             let tx = store.db.unchecked_transaction().map_err(error)?;
             let doc = skill.document()?;
-            for kind in ["command", "app", "plugin", "skill"] {
+            for kind in ["command", "app", "plugin", "skill", "flow"] {
                 if get(store, kind, &skill.name)?.is_some() {
                     return Err("名称已使用，请先移除旧版本或更改名称".into());
                 }
@@ -153,7 +153,7 @@ pub(crate) fn author(s: &Store, name: &str, description: &str, body: &str) -> Re
     }
     .document()?;
     let tx = s.db.unchecked_transaction().map_err(error)?;
-    for kind in ["command", "app", "plugin"] {
+    for kind in ["command", "app", "plugin", "flow"] {
         if get(s, kind, name)?.is_some() {
             return Err("名称已被占用".into());
         }

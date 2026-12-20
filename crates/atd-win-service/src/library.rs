@@ -1,5 +1,6 @@
 pub(crate) mod bot;
 mod cards;
+pub(crate) mod flow;
 pub(crate) mod skills;
 use crate::store::{Result, Store, error};
 use rusqlite::{OptionalExtension, params};
@@ -39,6 +40,10 @@ pub(crate) fn get(store: &Store, kind: &str, name: &str) -> Result<Option<String
 }
 
 pub(crate) fn put(store: &Store, kind: &str, name: &str, body: &str) -> Result<String> {
+    if matches!(kind, "skill" | "app" | "plugin" | "command") && get(store, "flow", name)?.is_some()
+    {
+        return Err("该名称已用于协作指令".into());
+    }
     if name.is_empty()
         || name.len() > 100
         || !name
@@ -62,6 +67,7 @@ pub(crate) fn put(store: &Store, kind: &str, name: &str, body: &str) -> Result<S
 pub fn manage(store: &Store, s: &str) -> Result<String> {
     let (verb, rest) = split(s);
     match verb {
+        "flow" => flow::manage(store, rest),
         "bot" => bot::manage(store, rest),
         "skill" => skills::manage(store, rest),
         "mcp" => crate::tools::mcp::manage(store, rest),
@@ -69,7 +75,7 @@ pub fn manage(store: &Store, s: &str) -> Result<String> {
             let mut q = store
                 .db
                 .prepare(
-                    "SELECT kind,name,substr(body,1,512) FROM library WHERE kind NOT IN ('card_previous','bot') ORDER BY kind,name LIMIT 200",
+                    "SELECT kind,name,substr(body,1,512) FROM library WHERE kind NOT IN ('card_previous','bot','flow') ORDER BY kind,name LIMIT 200",
                 )
                 .map_err(error)?;
             let rows = q

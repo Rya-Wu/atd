@@ -101,10 +101,12 @@ pub(in crate::engine) fn route(s: &Store, raw: &str) -> Result<Option<bool>> {
 
 impl Team {
     pub(super) fn plan(&mut self, s: &Store) -> Result<()> {
-        let bots = bot::list(s)?
+        let mut bots = bot::list(s)?
             .into_iter()
-            .filter(|b| b.check(s).is_ok())
+            .filter(|b| route::accepts(b, self.files, self.picture) && b.check(s).is_ok())
             .collect::<Vec<_>>();
+        let lower = self.goal.to_lowercase();
+        bots.sort_by_key(|b| std::cmp::Reverse(b.score(&lower)));
         let sources = automation::sources(s)?;
         for (key, label) in [("git", "整理 Git 提交"), ("feishu", "提取飞书决定与待办")]
         {
@@ -131,6 +133,7 @@ impl Team {
                 tasks: vec![],
                 guidance: String::new(),
                 revision: 0,
+                history: vec![],
                 name,
                 bot,
                 label: automation::source_label(s, key).unwrap_or_default(),
@@ -139,6 +142,34 @@ impl Team {
                 state: state.into(),
                 result: result.into(),
             });
+        }
+        // Respect explicit routing matches before asking a planner to fill gaps.
+        if !self.manual {
+            for b in &bots {
+                if self.workers.len() >= 4 || b.score(&lower) == 0 {
+                    break;
+                }
+                if self.workers.iter().any(|w| w.name == b.name) {
+                    continue;
+                }
+                self.workers.push(Worker {
+                    activity: vec![],
+                    tasks: vec![],
+                    guidance: String::new(),
+                    revision: 0,
+                    history: vec![],
+                    name: b.name.clone(),
+                    bot: Some(b.clone()),
+                    task: format!(
+                        "按{}的职责完成本次需求中与你相关的部分，返回结论和依据",
+                        b.name
+                    ),
+                    state: "queued".into(),
+                    label: String::new(),
+                    source: String::new(),
+                    result: String::new(),
+                });
+            }
         }
         if self.workers.len() < 2 {
             let limit = gateway::input_limit(&s.dir)?.clamp(512, 64 * 1024);
@@ -159,7 +190,7 @@ impl Team {
             let query = json!({"goal":goal,"bots":roster}).to_string();
             let plan = match answer(
                 &s.dir,
-                "你是协调员。把用户任务拆为 2 至 4 个不同且可独立完成的分析子任务。优先按专长选所列 Bot，也可用分析员和风险审查员。只返回 JSON 数组，每项为 name 和 task 两个字符串。没有外部访问权限。",
+                "你是协调员。把用户任务拆为 2 至 4 个不同且可独立完成的分析子任务。优先按专长选择所列相关 Bot。只在没有合适 Bot 承担该分工时才使用分析员或风险审查员。只返回 JSON 数组，每项为 name 和 task 两个字符串。没有外部访问权限。",
                 &query,
                 1024,
             ) {
@@ -199,6 +230,7 @@ impl Team {
                         tasks: vec![],
                         guidance: String::new(),
                         revision: 0,
+                        history: vec![],
                         name: name.into(),
                         bot,
                         task: task.into(),
@@ -222,6 +254,7 @@ impl Team {
                         tasks: vec![],
                         guidance: String::new(),
                         revision: 0,
+                        history: vec![],
                         name: name.into(),
                         bot: None,
                         task: task.into(),

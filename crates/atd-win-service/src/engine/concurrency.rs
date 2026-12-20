@@ -13,11 +13,7 @@ fn lock_file(path: PathBuf) -> Result<File> {
 
 // Each request has its own service process. Keep maintenance and gateway changes
 // exclusive, but serialize model turns only against the same conversation.
-pub(super) fn acquire(
-    dir: &Path,
-    task: Id,
-    action: &Action,
-) -> Result<((File, Option<File>), Store)> {
+pub(super) fn acquire(dir: &Path, task: Id, action: &Action) -> Result<(Option<File>, Store)> {
     let gate = lock_file(dir.join("active.lock"))?;
     let shared = matches!(
         action,
@@ -26,6 +22,7 @@ pub(super) fn acquire(
             | Action::Continue { .. }
             | Action::Decide { .. }
             | Action::Compact { .. }
+            | Action::Member { .. }
             | Action::Quick { .. }
     );
     // A reviewed gateway change uses the same exclusive gate as Settings.
@@ -50,6 +47,11 @@ pub(super) fn acquire(
     } else {
         false
     };
+    // Serialize entry against a Full turn changing its shared lock to exclusive.
+    let entry = lock_file(dir.join("active-upgrade.lock"))?;
+    entry
+        .try_lock_shared()
+        .map_err(|_| "正在切换模型连接，请稍后重试")?;
     if shared && !management {
         gate.try_lock_shared()
             .map_err(|_| "正在更新应用设置，请稍后重试")?;
@@ -57,7 +59,12 @@ pub(super) fn acquire(
         gate.try_lock()
             .map_err(|_| "请等待运行中的会话结束后再修改设置")?;
     }
-    let store = Store::open(dir)?;
+    drop(entry);
+    let mut store = Store::open(dir)?;
+    store.active_gate = Some(gate);
+    if matches!(action, Action::Member { .. }) {
+        return Ok((None, store));
+    }
     let conversation = if shared {
         // A decision envelope carries a fresh request id. Resolve the actual
         // conversation from the persisted approval before claiming its lock.
@@ -93,5 +100,18 @@ pub(super) fn acquire(
             .map_err(error)?;
         None
     };
-    Ok(((gate, conversation), store))
+    Ok((conversation, store))
+}
+
+// Only called on the direct tool path. On failure the entire turn must end
+// before another model request is possible. Keep entry closed across unlock.
+pub(super) fn exclusive(s: &Store) -> Result<()> {
+    let gate = s.active_gate.as_ref().ok_or("缺少会话锁")?;
+    let entry = lock_file(s.dir.join("active-upgrade.lock"))?;
+    entry
+        .try_lock()
+        .map_err(|_| "请等待运行中的会话结束后再修改设置")?;
+    gate.unlock().map_err(error)?;
+    gate.try_lock()
+        .map_err(|_| "请等待运行中的会话结束后再修改设置".into())
 }

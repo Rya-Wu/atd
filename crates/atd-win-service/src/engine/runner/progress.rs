@@ -1,6 +1,15 @@
 use super::*;
 
 impl Run {
+    pub(super) fn limit(&self) -> Option<&'static str> {
+        if self.repeats >= 3 {
+            Some("连续三次没有新进展，已暂停。")
+        } else if self.steps >= 64 {
+            Some("本轮已完成 64 步，请核对进度后继续。")
+        } else {
+            None
+        }
+    }
     pub(in crate::engine) fn protect_effect(&mut self, name: &str, args: &Value) {
         if review::effect(name, args) {
             let key = effect_key(name, args);
@@ -17,7 +26,7 @@ impl Run {
     }
     pub(in crate::engine) fn workspace_changed(&mut self) {
         // A nonzero exit doesn't prove the absence of side effects. Keep
-        // these keys until a person approves a fresh execution, even in Full.
+        // these keys for a fresh policy check before retrying.
         for key in &self.failed_commands {
             self.writes.remove(key);
         }

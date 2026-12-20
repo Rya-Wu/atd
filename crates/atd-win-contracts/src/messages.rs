@@ -96,6 +96,10 @@ pub enum Action {
     Continue {
         task: Id,
     },
+    Member {
+        task: Id,
+        data: String,
+    },
     Signal {
         task: Id,
         run: String,
@@ -239,6 +243,7 @@ pub enum Event {
         entries: Vec<(Id, String)>,
         json: String,
         bots: String,
+        flows: String,
     },
     History {
         entries: Vec<(Id, String)>,

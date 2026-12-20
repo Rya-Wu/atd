@@ -124,12 +124,7 @@ const Step = memo(function Step({ step, bots }) {
       ? args.task || args.question
       : args.command || args.script || step.input;
   return (
-    <details
-      onToggle={(e) => setExpanded(e.currentTarget.open)}
-      className={
-        child ? 'group/step my-2 min-w-0 rounded-xl border bg-muted/60 p-1' : 'group/step min-w-0'
-      }
-    >
+    <details onToggle={(e) => setExpanded(e.currentTarget.open)} className="group/step min-w-0">
       <summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
         <BotAvatar bot={bot} fallback={Icon} className="size-4 shrink-0" />
         <span className="shrink-0 font-medium text-foreground">{label}</span>
@@ -191,9 +186,11 @@ const Step = memo(function Step({ step, bots }) {
 export const Activity = memo(function Activity({ steps, bots }) {
   return (
     <div className="grid min-w-0 grid-cols-1 gap-1" aria-label="执行过程">
-      {steps.map((step, i) => (
-        <Step key={step.id || i} step={step} bots={bots} />
-      ))}
+      {steps
+        .filter((step) => step.name !== 'member_session')
+        .map((step, i) => (
+          <Step key={step.id || i} step={step} bots={bots} />
+        ))}
     </div>
   );
 });
@@ -206,21 +203,28 @@ function duration(seconds) {
     : minutes + '分钟' + (seconds % 60) + '秒';
 }
 
-export function TurnActivity({ steps, bots, status, seconds }) {
+export function TurnActivity({ steps, bots, status, seconds, overview }) {
   const [open, setOpen] = useState(Boolean(status));
   const calls = steps.filter((step) => step.name !== 'summary');
   return (
-    <details
-      open={open}
-      className="group/turn min-w-0"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-        <ChevronRight className="size-3.5 group-open/turn:rotate-90" />
-        {status || (calls.length ? '使用了 ' + calls.length + ' 次工具' : '思考过程')}
-        {!status && !!calls.length && seconds != null && '，用时' + duration(seconds)}
-      </summary>
+    <div className="grid min-w-0 gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-xs text-muted-foreground"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronRight className={open ? 'rotate-90' : ''} />
+          {status && calls.length
+            ? calls.length + ' 次工具调用'
+            : status || (calls.length ? '使用了 ' + calls.length + ' 次工具' : '思考过程')}
+          {!status && !!calls.length && seconds != null && '，用时' + duration(seconds)}
+        </Button>
+        {overview}
+      </div>
       {open && <Activity steps={steps} bots={bots} />}
-    </details>
+    </div>
   );
 }

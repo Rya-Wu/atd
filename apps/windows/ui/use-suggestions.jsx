@@ -14,6 +14,7 @@ import {
 function commands({
   skills,
   userCommands = [],
+  flows = [],
   bot,
   bots,
   switchBot,
@@ -26,6 +27,7 @@ function commands({
   return [
     ['goal', '长任务目标', Target, () => edit('/goal ')],
     ['swarm', '蜂群协作', Workflow, () => edit('/swarm ')],
+    ...flows.map((f) => [f.cmd, f.name, Workflow, () => edit('/' + f.cmd + ' ')]),
     ...bots
       .filter((b) => b.id || bot.id)
       .map((b) => ['@' + b.name, 'Bot', null, () => switchBot(b), b]),
@@ -60,6 +62,7 @@ export function useSuggestions(props) {
         draft.startsWith('/' + name + ' ') &&
         (name === 'goal' ||
           name === 'swarm' ||
+          props.flows?.some((f) => f.cmd === name) ||
           props.skills.includes(name) ||
           props.userCommands?.includes(name)),
     );

@@ -17,6 +17,7 @@ pub fn error(e: impl std::fmt::Display) -> String {
 pub struct Store {
     pub db: Connection,
     pub dir: PathBuf,
+    pub active_gate: Option<fs::File>,
 }
 
 impl Store {
@@ -36,6 +37,7 @@ impl Store {
         Ok(Self {
             db,
             dir: dir.to_owned(),
+            active_gate: None,
         })
     }
 
@@ -55,6 +57,7 @@ impl Store {
         CREATE TABLE IF NOT EXISTS preferences(name TEXT PRIMARY KEY,value TEXT);
         CREATE TABLE IF NOT EXISTS runs(task INTEGER PRIMARY KEY,operation INTEGER,data TEXT,state TEXT);
         CREATE TABLE IF NOT EXISTS controls(task INTEGER,operation INTEGER,note TEXT,pause INTEGER);
+        CREATE TABLE IF NOT EXISTS member_chat(task INTEGER,member TEXT,seq INTEGER,question TEXT,answer TEXT,PRIMARY KEY(task,member,seq));
         CREATE TABLE IF NOT EXISTS graphs(task INTEGER PRIMARY KEY,data TEXT);
         CREATE TABLE IF NOT EXISTS compact_counts(task INTEGER PRIMARY KEY,total INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS checkpoints(task INTEGER PRIMARY KEY,through INTEGER NOT NULL,summary TEXT NOT NULL);
@@ -70,6 +73,7 @@ impl Store {
         Ok(Self {
             db,
             dir: dir.to_owned(),
+            active_gate: None,
         })
     }
 

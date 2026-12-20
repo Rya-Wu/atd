@@ -49,7 +49,7 @@ pub fn clear(s: &Store, scope: &str) -> Result<String> {
             .map_err(error)?;
         }
         "history" => {
-            s.db.execute_batch("BEGIN; DELETE FROM approvals; DELETE FROM ops; DELETE FROM prompt_inputs; DELETE FROM message_images; DELETE FROM messages; DELETE FROM compact_counts; DELETE FROM checkpoints; DELETE FROM context_usage; DELETE FROM effects; DELETE FROM runs; DELETE FROM controls; DELETE FROM graphs; DELETE FROM archived; DELETE FROM task_spaces; DELETE FROM tasks; COMMIT;").map_err(error)?;
+            s.db.execute_batch("BEGIN; DELETE FROM approvals; DELETE FROM ops; DELETE FROM prompt_inputs; DELETE FROM message_images; DELETE FROM member_chat; DELETE FROM messages; DELETE FROM compact_counts; DELETE FROM checkpoints; DELETE FROM context_usage; DELETE FROM effects; DELETE FROM runs; DELETE FROM controls; DELETE FROM graphs; DELETE FROM archived; DELETE FROM task_spaces; DELETE FROM tasks; COMMIT;").map_err(error)?;
             for entry in std::fs::read_dir(&s.dir).map_err(error)? {
                 let path = entry.map_err(error)?.path();
                 if path

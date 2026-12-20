@@ -1,3 +1,6 @@
+import { MemberList } from './member-list';
+import { MemberPanel } from './member-panel';
+import { memberTurns } from './member-model';
 import { LinkedText } from './preview-links';
 import { inputFile } from './preview-files';
 import { Reference } from './reference';
@@ -163,6 +166,9 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
 });
 
 export function Transcript({
+  runningBot,
+  onMainSteer,
+  task,
   home,
   lines,
   busy,
@@ -193,10 +199,50 @@ export function Transcript({
     lines,
     ['send', 'decide', 'resumeRun'].includes(operation) && !recovery,
   );
-  const activeGraph = lines.findLast(
-    (m) => m.graph && !['done', 'stopped'].includes(m.graph.phase),
-  )?.graph;
-  const inGraph = !!approval && activeGraph?.phase === 'waiting';
+  const latestGraph = lines.findLast((m) => m.graph)?.graph;
+  const activeGraph =
+    latestGraph &&
+    !['done', 'stopped', 'error'].includes(latestGraph.phase) &&
+    (!progress?.run || !latestGraph.run || latestGraph.run === progress.run)
+      ? latestGraph
+      : null;
+  const pending =
+    activeGraph?.phase === 'waiting'
+      ? activeGraph.workers.find((w) => w.state === 'approval')
+      : null;
+  const turns = memberTurns(
+    lines,
+    bots,
+    runningBot,
+    progress,
+    !!approval || ['send', 'decide', 'resumeRun'].includes(operation),
+  );
+  const [selected, choose] = useState(null);
+  const [menu, show] = useState(null);
+  const [drafts, setDrafts] = useState({});
+  const index =
+    selected?.task === task
+      ? Array.from(turns.keys()).find((i) => turns.get(i).some((m) => m.idKey === selected.id))
+      : null;
+  const member = turns.get(index)?.find((m) => m.idKey === selected.id);
+  const draftKey = member && task + ':' + member.idKey;
+  function select(id) {
+    show(null);
+    choose(id ? { task, id } : null);
+  }
+  function overview(i) {
+    const members = turns.get(i);
+    return (
+      members && (
+        <MemberList
+          {...{ members, bots }}
+          open={menu?.task === task && menu?.index === i}
+          show={(v) => show(v ? { task, index: i } : null)}
+          onSelect={select}
+        />
+      )
+    );
+  }
   const chosen = useRef('');
   const [whole, setWhole] = useState(false);
   function capture(event) {
@@ -262,17 +308,25 @@ export function Transcript({
             )}
             {lines.map((message, i) => (
               <Fragment key={i}>
+                {!message.graph && !message.steps && message.role !== 'user' && overview(i)}
                 {message.graph ? (
                   <Swarm
                     key={message.graph.id || i}
                     bots={bots}
                     graph={message.graph}
                     {...{
-                      approval: inGraph && message.graph === activeGraph ? approval : '',
-                      request,
+                      overview: overview(i),
+                      selectMember: (id) => {
+                        const target = turns
+                          .get(i)
+                          ?.find((m) => m.graph === message.graph && m.id === id);
+                        if (!target) return false;
+                        select(target.idKey);
+                        return true;
+                      },
                       busy,
                       locked,
-                      progress,
+                      progress: message.graph === activeGraph ? progress : null,
                       post,
                       resumeRun,
                     }}
@@ -281,12 +335,16 @@ export function Transcript({
                   groups.get(i) && (
                     <TurnActivity
                       key={groups.get(i).status ? 'active' : 'finished'}
+                      overview={overview(i)}
                       {...groups.get(i)}
                       bots={bots}
                     />
                   )
                 ) : message.steps ? (
-                  <Activity key={i} steps={message.steps} bots={bots} />
+                  <>
+                    {overview(i)}
+                    <Activity key={i} steps={message.steps} bots={bots} />
+                  </>
                 ) : (
                   <Turn
                     viewAttachment={viewAttachment}
@@ -296,6 +354,7 @@ export function Transcript({
                     notice={notice}
                   />
                 )}
+                {message.role === 'user' && overview(i)}
                 {attachments.get(i)?.pictures.length > 0 && (
                   <MessageImages pictures={attachments.get(i).pictures} />
                 )}
@@ -344,7 +403,16 @@ export function Transcript({
                         : '等待回复…'}
                 </output>
               )}
-            {!inGraph && <Approval {...{ approval, busy, locked, request }} />}
+            <Approval
+              {...{
+                approval,
+                busy,
+                locked,
+                request,
+                pending,
+                swarm: activeGraph && !activeGraph.flow,
+              }}
+            />
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-44 bg-background">
@@ -362,24 +430,38 @@ export function Transcript({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
+      {member && (
+        <MemberPanel
+          key={draftKey}
+          {...{ member, bots, task, progress, post, busy, locked, approval, onMainSteer }}
+          note={drafts[draftKey]}
+          setNote={(value) => setDrafts((old) => ({ ...old, [draftKey]: value }))}
+          close={() => select(null)}
+          back={() => {
+            choose(null);
+            show({ task, index });
+          }}
+        />
+      )}
     </ScrollArea>
   );
 }
 
-export function Approval({ approval, busy, locked, request }) {
+export function Approval({ approval, busy, locked, request, pending, swarm }) {
+  const retry = pending?.retry || (swarm && pending?.detail);
   if (!approval) return null;
   return (
     <Item variant="outline" className="flex-col items-stretch">
       <ItemContent>
-        <ItemTitle>需要审批</ItemTitle>
+        <ItemTitle>{retry ? '节点执行失败 · 等待重试' : '需要审批'}</ItemTitle>
         <p className="text-sm wrap-anywhere whitespace-pre-wrap">{approval}</p>
       </ItemContent>
       <ItemActions className="justify-end">
         <Button variant="outline" disabled={busy} onClick={() => request('decide')}>
-          拒绝
+          {swarm && pending ? '跳过' : pending?.kind === 'bot' ? '拒绝并停止' : '拒绝'}
         </Button>
         <Button disabled={busy || locked} onClick={() => request('decide', '', { allow: true })}>
-          允许一次
+          {retry ? '重试此节点' : '允许一次'}
         </Button>
       </ItemActions>
     </Item>

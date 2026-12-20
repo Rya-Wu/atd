@@ -1,3 +1,5 @@
+import { FlowEditor } from './flow-editor';
+import { useBotWork } from './use-bot-work';
 import { conversationTitle } from './conversation-title';
 import { PreviewContext, inventory, htmlFile } from './preview-files';
 import { PreviewPane } from './preview-pane';
@@ -36,6 +38,9 @@ function paintBackground(value, commit = false) {
 
 const base = { name: '自动分配', id: '' };
 export function App() {
+  const work = useBotWork();
+  const [flows, setFlows] = useState([]);
+  const [designer, design] = useState(undefined);
   const [raw, configText] = useState('{}'),
     [bots, updateBots] = useState([]),
     [jobs, recent] = useState([]),
@@ -182,7 +187,8 @@ export function App() {
   const canBrowse = canPark || (!!approval && !busy && !pasting && !change);
   const denied = locked
     ? '此对话属于其他连接，仅可查看。切回原连接或新建对话后继续。'
-    : bot.id &&
+    : !flows.some((f) => draft.trimStart().split(/\s/, 1)[0] === '/' + f.cmd) &&
+        bot.id &&
         ((image && !bot.caps.includes('image')) || (files.length && !bot.caps.includes('files')))
       ? '此 Bot 无权读取当前附件。请移除附件、切换 Bot 或在管理 Bot 中授权。'
       : '';
@@ -498,7 +504,13 @@ export function App() {
     if (viewport) viewport.scrollTop = viewport.scrollHeight;
   }
   function show(name) {
-    if (blocked && name !== '快捷键' && name !== '设置' && !(canBrowse && name === '搜索对话'))
+    if (designer !== undefined) return;
+    if (
+      blocked &&
+      name !== '快捷键' &&
+      name !== '设置' &&
+      !(canBrowse && ['搜索对话', 'Bot'].includes(name))
+    )
       return;
     setDrawer(false);
     setFailure('');
@@ -523,7 +535,7 @@ export function App() {
     if (
       op === 'manage' &&
       !options.confirmed &&
-      /^(automation off$|bot remove |skill remove |mcp remove )/.test(text)
+      /^(automation off$|flow remove |bot remove |skill remove |mcp remove )/.test(text)
     ) {
       ask({
         title: '确认删除？',
@@ -559,7 +571,7 @@ export function App() {
           ? files.map((path) => path.split(/[\\/]/).at(-1))
           : [],
       bot: bot.id || 'Atd',
-      selectedBot: bot.id,
+      selectedBot: options.bot ?? bot.id,
       model: profile?.model,
       answer: '',
       info: '',
@@ -825,9 +837,25 @@ export function App() {
       },
     });
   }
+  function insertFlow(f) {
+    design(undefined);
+    open('');
+    activate('');
+    edit('/' + f.cmd + ' ' + draft.replace(/^\/[^\s]+(?:\s+|$)/, ''));
+    input.current?.focus();
+  }
+  function steerMain(text) {
+    if (!progress?.run || submitting.current) return false;
+    submitting.current = text;
+    queueNotes([...waitingNotes.current, text]);
+    post('steer', text, { run: progress.run });
+    return true;
+  }
   function send() {
     if (result || (!draft.trim() && !image && !material) || blocked || denied) return;
     const command = draft.trim();
+    const flow = flows.find((f) => command.split(/\s/, 1)[0] === '/' + f.cmd);
+    if (flow && command === '/' + flow.cmd) return notice('请在 /' + flow.cmd + ' 后输入需求');
     if (command === '/compact') return compact();
     if (command === '/new') {
       if (task || returnTo) go(-1);
@@ -842,7 +870,7 @@ export function App() {
     if (command === '/goal') return notice('请在 /goal 后输入目标和验收条件');
     if (command === '/swarm') return notice('请在 /swarm 后输入任务');
     if (!profile?.model) return show('模型设置');
-    if (bot.model?.trim() && bot.model.trim() !== profile.model) return switchBot(bot);
+    if (!flow && bot.model?.trim() && bot.model.trim() !== profile.model) return switchBot(bot);
     following.current = true;
     request('send', draft.trim() ? draft : material ? '' : '请描述这张图片', {
       revision,
@@ -850,7 +878,7 @@ export function App() {
       material: material?.text || '',
       source: material?.source || '',
       config: raw,
-      bot: bot.id,
+      bot: flow ? '' : bot.id,
       hasImage: !!image,
     });
   }
@@ -979,7 +1007,14 @@ export function App() {
         submitting.current = turn.submitting;
         break;
       }
+      case 'backgroundGraph':
+        work.graph(v.id, JSON.parse(v.graph));
+        break;
+      case 'backgroundBot':
+        work.update(v.id, { bot: v.name });
+        break;
       case 'backgroundEnd':
+        work.update(v.id, v.approval ? { pending: true } : null);
         parked.current.delete(v.id);
         markTurn(v.id, v.approval ? '待审批' : v.failed ? '未完成' : '已回复');
         break;
@@ -994,11 +1029,18 @@ export function App() {
         recognition(v.state);
         if (v.text) notice(v.text);
         break;
-      case 'catalog':
-        setSpaces(JSON.parse(v.spaces));
+      case 'catalog': {
+        const catalog = JSON.parse(v.spaces);
+        setSpaces(catalog);
+        work.restore(catalog.pending || {});
+        setTurnStates((old) => ({
+          ...Object.fromEntries(Object.entries(old).filter(([, s]) => s !== '待审批')),
+          ...Object.fromEntries(Object.keys(catalog.pending || {}).map((id) => [id, '待审批'])),
+        }));
         recent(v.active.map(([id, name]) => [name, id]));
         setArchivedJobs(v.archived.map(([id, name]) => [name, id]));
         break;
+      }
       case 'suggestion':
         if (
           spaces.hints &&
@@ -1081,6 +1123,7 @@ export function App() {
       }
       case 'swarm': {
         const graph = JSON.parse(v.graph);
+        if (req?.op !== 'open' && req?.op !== 'earlier') work.graph(req?.task || task, graph);
         if (req?.op === 'open' || req?.op === 'earlier') req.messages.push({ graph });
         else
           setLines((old) => {
@@ -1115,6 +1158,7 @@ export function App() {
         break;
       case 'bot':
         if (req) req.bot = v.name || 'Atd';
+        work.update(req?.task || task, { bot: v.name });
         break;
       case 'attachmentImage':
         pasteFile({ ...v, type: 'fileImage' });
@@ -1225,6 +1269,7 @@ export function App() {
         setClipboard(v.clipboard !== false);
         configText(v.config);
         recent(v.entries.map(([key, name]) => [name, key]));
+        setFlows(JSON.parse(v.flows || '[]'));
         updateBots(JSON.parse(v.bots).map((b) => ({ ...b, id: b.name })));
         if (!background.unavailable) tint({ value: v.opacity ?? 0 });
         break;
@@ -1258,7 +1303,12 @@ export function App() {
           req.accepted = true;
           run({ op: req.op, editing: !!req.edit, accepted: true });
         }
+        if (req?.op === 'decide') {
+          work.update(v.id, { pending: false });
+          markTurn(v.id, null);
+        }
         if (req?.op === 'send') {
+          work.update(v.id, { task: req.text, bot: req.selectedBot, workers: [], pending: false });
           req.accepted = true;
           run({ op: req.op, editing: !!req.edit, accepted: true });
           if (launcher) resumeView(true);
@@ -1350,6 +1400,10 @@ export function App() {
         if (v.description) updateProgress(null);
         if (launcher && v.description) resumeView(true);
         review(v.description);
+        if (v.description) {
+          markTurn(req?.task || task, '待审批');
+          work.update(req?.task || task, { pending: true });
+        }
         if (req) req.pending = !!v.description;
         break;
       case 'info':
@@ -1385,6 +1439,7 @@ export function App() {
         if (req) req.ok = v.outcome === 'completed';
         break;
       case 'end':
+        if (req?.task && req.accepted && !req.pending) work.update(req.task, null);
         flush();
         run(null);
         current.current = null;
@@ -1534,6 +1589,10 @@ export function App() {
           } else if (req.text.startsWith('skill ')) {
             req.onSuccess?.();
             notice(req.text.startsWith('skill remove ') ? '已删除 SKILL' : '已保存 SKILL');
+          } else if (req.text.startsWith('flow ')) {
+            setFlows(JSON.parse(req.info));
+            req.onSuccess?.();
+            notice(req.text.startsWith('flow save ') ? '已保存协作，请输入本次需求' : '已删除协作');
           } else if (req.text.startsWith('bot ')) {
             const nextBots = JSON.parse(req.info).map((b) => ({ ...b, id: b.name }));
             updateBots(nextBots);
@@ -1659,13 +1718,14 @@ export function App() {
         },
         rejectHint: dismissHint,
         canSteer:
-          busy && progress?.state === 'running' && !activity?.editing && !approval && !!task,
+          !lines.some((m) => m.graph?.flow && m.graph.run === progress?.run) &&
+          busy &&
+          progress?.state === 'running' &&
+          !activity?.editing &&
+          !approval &&
+          !!task,
         onSteer: (text) => {
-          if (submitting.current) return;
-          submitting.current = text;
-          queueNotes([...waitingNotes.current, text]);
-          post('steer', text, { run: progress.run });
-          edit('');
+          if (steerMain(text)) edit('');
         },
         canResume: !!task || doc || lastView === 'expand',
         resumeView,
@@ -1711,6 +1771,7 @@ export function App() {
         show,
         go,
         skills,
+        flows,
         userCommands,
         edit,
         draft,
@@ -1786,7 +1847,7 @@ export function App() {
                   archivedJobs,
                   historyAction,
                   canBrowse,
-                  turnStates,
+                  turnStates: approval && task ? { ...turnStates, [task]: '待审批' } : turnStates,
                   id,
                   go,
                   blocked,
@@ -1805,6 +1866,9 @@ export function App() {
                 <Panel id="chat" minSize={split ? 310 : 0}>
                   <main className="flex h-full min-w-0 flex-col">
                     <Transcript
+                      task={task}
+                      runningBot={work.tasks[task]?.bot}
+                      onMainSteer={steerMain}
                       {...{
                         home,
                         lines,
@@ -1926,7 +1990,7 @@ export function App() {
                 archivedJobs,
                 historyAction,
                 canBrowse,
-                turnStates,
+                turnStates: approval && task ? { ...turnStates, [task]: '待审批' } : turnStates,
                 id,
                 go,
                 blocked,
@@ -1948,10 +2012,59 @@ export function App() {
           />
         )}
         <Question question={question} close={() => ask(null)} />
+        {designer !== undefined && (
+          <FlowEditor
+            initial={designer}
+            bots={bots}
+            busy={busy}
+            error={failure}
+            onClose={() => {
+              design(undefined);
+              open('Bot');
+            }}
+            onSave={(flow) =>
+              request(
+                'manage',
+                'flow save ' + JSON.stringify({ previous: designer?.cmd || '', flow }),
+                {},
+                () => insertFlow(flow),
+              )
+            }
+          />
+        )}
         <Panels
           {...{
             launcher,
             switchBot,
+            botWork: {
+              flows,
+              insertFlow,
+              editFlow: (f) => {
+                open('');
+                setFailure('');
+                design(f);
+              },
+              tasks: Object.fromEntries(
+                Object.entries(work.tasks).map(([key, t]) => [
+                  key,
+                  {
+                    ...t,
+                    title: [...jobs, ...archivedJobs].find(([, k]) => k === key)?.[0],
+                    total: t.workers?.length,
+                    workersDone: t.workers?.filter((w) => ['done', 'skipped'].includes(w.state))
+                      .length,
+                  },
+                ]),
+              ),
+              visit: (key) => {
+                open('');
+                const i = jobs.findIndex(([, k]) => k === key);
+                const a = archivedJobs.findIndex(([, k]) => k === key);
+                if (i >= 0) go(i);
+                else if (a >= 0) go('archive', a);
+              },
+              blocked,
+            },
             notice,
             shortcuts,
             spaces,
