@@ -1,3 +1,4 @@
+import { FilePicker } from './preview-pane';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Button } from '@atd/ui/components/button';
 import { Textarea } from '@atd/ui/components/textarea';
@@ -10,7 +11,6 @@ import {
 import {
   Eye,
   PenLine,
-  FileText,
   Maximize2,
   Minimize2,
   X,
@@ -88,12 +88,9 @@ export function DocumentPane({
       <TooltipProvider delayDuration={400}>
         <header className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-sidebar px-3 py-2 text-sm text-muted-foreground">
           <h1 className="mr-auto flex min-w-0 flex-1 items-center gap-2 font-medium text-foreground">
-            <FileText className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate" title={page.name}>
-              {page.name}
-            </span>
+            <FilePicker file={page} />
             {body !== page.saved && (
-              <span className="shrink-0 text-xs font-normal text-status-amber">未保存</span>
+              <span className="shrink-0 text-xs text-status-amber">未保存</span>
             )}
           </h1>
           {action(FolderOpen, '打开文档', open, busy)}

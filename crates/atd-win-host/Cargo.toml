@@ -21,5 +21,5 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
   "Win32_UI_HiDpi", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_IO", "Win32_Storage_FileSystem",
 ] }
-windows = { version = "0.62.2", features = ["Media_Ocr","Graphics_Imaging","Storage_Streams","Globalization","Win32_UI_Shell","Win32_UI_Accessibility","Win32_System_Com","Win32_System_WinRT"] }
+windows = { version = "0.62.2", features = ["Web_Http_Filters","Web_Http_Headers","System","Media_Ocr","Graphics_Imaging","Storage_Streams","Globalization","Win32_UI_Shell","Win32_UI_Accessibility","Win32_System_Com","Win32_System_WinRT"] }
 webview2-com = "0.39.1"

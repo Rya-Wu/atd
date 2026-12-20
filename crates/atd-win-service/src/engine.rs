@@ -54,6 +54,10 @@ pub fn dispatch(task: Id, op: Id, action: Action, emit: &mut Sink<'_>) -> Result
             let text = library::manage(&Store::reader(&dir)?, &command)?;
             return emit(Event::Info { text });
         }
+        Action::PreviewInput { path } => {
+            let text = tools::extract(&dir, std::path::Path::new(&path))?;
+            return emit(Event::Info { text });
+        }
         Action::BrowserSettings { disconnect } => {
             let text = tools::browser::settings(disconnect)?.to_string();
             return emit(Event::Info { text });
@@ -258,7 +262,7 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 refs: &refs,
             };
             let content = input.render(store, &material)?;
-            let mut attachments = replay::attachments(&dir, &files)?;
+            let (mut attachments, ranges) = replay::attachments(&dir, &files)?;
             let display_image = image
                 .as_ref()
                 .map(|raw| format!("data:image/png;base64,{raw}"));
@@ -292,6 +296,7 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 message["atd_display"] =
                     replay::display(&content, question, &material, &source, refs);
             }
+            replay::previews(&mut message, &attachments, ranges, emit)?;
             if let Some(data) = display_image {
                 message["atd_images"] = Value::Array(vec![Value::String(data)]);
             }

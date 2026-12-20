@@ -66,6 +66,18 @@ pub(super) fn page(s: &Store, task: Id, before: u64, emit: &mut Sink<'_>) -> Res
             text: text.into(),
             refs,
         })?;
+        if let Some(ranges) = display["fileRanges"].as_array() {
+            for (index, range) in ranges.iter().enumerate() {
+                let [start, end]: [usize; 2] =
+                    serde_json::from_value(range.clone()).map_err(error)?;
+                if let Some(body) = content.get(start..end) {
+                    emit(Event::InputPreview {
+                        index,
+                        body: body.into(),
+                    })?;
+                }
+            }
+        }
         for image in crate::store::pictures(&m) {
             emit(Event::Image {
                 data: image.to_string(),
@@ -116,7 +128,8 @@ fn original<'a>(display: &'a Value, content: &'a str) -> Result<&'a str> {
 
 const MAX_INPUT: usize = 1_500_000;
 
-pub(super) fn attachments(dir: &Path, files: &[String]) -> Result<String> {
+pub(super) fn attachments(dir: &Path, files: &[String]) -> Result<(String, Vec<[usize; 2]>)> {
+    let mut ranges = Vec::new();
     let mut data = String::new();
     for path in files {
         let body = tools::extract(dir, Path::new(path))?;
@@ -124,9 +137,38 @@ pub(super) fn attachments(dir: &Path, files: &[String]) -> Result<String> {
         if data.len() + body.len() > MAX_INPUT {
             return Err("附件过大，请减少附件或按章节分开发送。".into());
         }
+        ranges.push([data.len(), data.len() + body.len()]);
         data.push_str(&body);
     }
-    Ok(data)
+    Ok((data, ranges))
+}
+
+// Reference the already persisted text. Never retain a second copy of condensed input.
+pub(super) fn previews(
+    message: &mut Value,
+    attachments: &str,
+    ranges: Vec<[usize; 2]>,
+    emit: &mut Sink<'_>,
+) -> Result<()> {
+    if ranges.is_empty() {
+        return Ok(());
+    }
+    let offset = message["content"]
+        .as_str()
+        .and_then(|text| text.strip_suffix(attachments))
+        .map(str::len);
+    let mut stored = Vec::new();
+    for (index, [start, end]) in ranges.into_iter().enumerate() {
+        emit(Event::InputPreview {
+            index,
+            body: attachments[start..end].to_owned(),
+        })?;
+        if let Some(base) = offset {
+            stored.push([base + start, base + end]);
+        }
+    }
+    message["atd_display"]["fileRanges"] = json!(stored);
+    Ok(())
 }
 
 pub(super) struct Materials<'a> {

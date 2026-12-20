@@ -21,6 +21,7 @@ impl App {
             return;
         }
         if op == "window" {
+            popup::configure(self, &v);
             frame::command(self, text, frame::height(&v));
             return;
         }

@@ -11,6 +11,8 @@ mod frame;
 mod import;
 mod paste;
 mod pin;
+mod popup;
+mod preview;
 mod resize;
 mod resource;
 mod screen;

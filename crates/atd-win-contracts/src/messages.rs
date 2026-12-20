@@ -102,6 +102,9 @@ pub enum Action {
         text: String,
         pause: bool,
     },
+    PreviewInput {
+        path: String,
+    },
     BrowserSettings {
         disconnect: bool,
     },
@@ -252,6 +255,10 @@ pub enum Event {
         output: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         steps: Vec<ActivityStep>,
+    },
+    InputPreview {
+        index: usize,
+        body: String,
     },
     Replay {
         #[serde(default)]

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { captureActions } from './quick-actions';
 import { Button } from '@atd/ui/components/button';
-import { Popover, PopoverContent, PopoverTrigger, PopoverAnchor } from '@atd/ui/components/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@atd/ui/components/popover';
 import {
   Command,
   CommandEmpty,
@@ -96,20 +96,19 @@ export function ComposerMenus({
   const placement = launcher
     ? {
         ref: setMenuContent,
-        side: 'bottom',
+        side: 'top',
         align: 'center',
         avoidCollisions: false,
         sideOffset: 0,
         collisionPadding: 0,
         className:
-          'w-screen max-h-none min-w-0 max-w-none gap-1 rounded-none border-t p-2 data-open:animate-none data-closed:animate-none',
+          'launcher-add max-h-none min-w-0 max-w-none gap-1 rounded-xl p-1 data-open:animate-none data-closed:animate-none',
       }
     : { side: 'top', align: 'start', className: 'w-64 gap-0 p-1' };
   const availableBots = bots.filter((b) => b.id || bot.id);
   return (
     <>
       <Popover {...bind('add')}>
-        {launcher && <PopoverAnchor className="absolute bottom-0 left-1/2 size-0" />}
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
@@ -123,7 +122,7 @@ export function ComposerMenus({
         <PopoverContent {...placement}>
           <Command label="添加和更多操作" className="min-h-0">
             <CommandInput placeholder="搜索操作、SKILL 和 Bot" />
-            <CommandList className="add-options max-h-64">
+            <CommandList className={launcher ? 'add-options max-h-44' : 'add-options max-h-64'}>
               <CommandEmpty>没有匹配的操作</CommandEmpty>
               <CommandGroup heading="应用操作">
                 {tools.map(([label, Icon, fn]) => (

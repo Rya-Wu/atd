@@ -1,3 +1,5 @@
+import { LinkedText } from './preview-links';
+import { inputFile } from './preview-files';
 import { Reference } from './reference';
 import { wholeText } from './reference-text';
 import { BotAvatar } from './bot-avatar';
@@ -12,7 +14,6 @@ import {
   ContextMenuItem,
 } from '@atd/ui/components/context-menu';
 import { Fragment, memo, useState, useRef } from 'react';
-import { Badge } from '@atd/ui/components/badge';
 import { Button } from '@atd/ui/components/button';
 import { Item, ItemContent, ItemTitle, ItemActions } from '@atd/ui/components/item';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
@@ -70,11 +71,17 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
         {m.refs?.length > 0 && (
           <div className="flex max-w-full flex-wrap justify-end gap-1">
             {m.refs.map((ref, index) => (
-              <Badge key={index} variant="outline" className="max-w-full font-normal">
+              <Button
+                key={index}
+                size="xs"
+                variant="outline"
+                className="max-w-full font-normal"
+                onClick={() => viewAttachment(inputFile(m, index))}
+              >
                 <span className="truncate" title={ref}>
                   {ref}
                 </span>
-              </Badge>
+              </Button>
             ))}
           </div>
         )}
@@ -101,7 +108,7 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
               className="w-fit max-w-11/12 px-3 @2xl:max-w-5/6 @2xl:px-4"
             >
               <span className="text-compact min-w-0 wrap-anywhere whitespace-pre-wrap @2xl:text-sm @2xl:leading-6">
-                {question}
+                <LinkedText>{question}</LinkedText>
               </span>
             </Item>
           )}
@@ -155,7 +162,9 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
       {document ? (
         <DocumentCard document={document} openDocument={viewAttachment} />
       ) : m.plain ? (
-        <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
+        <p className="wrap-anywhere whitespace-pre-wrap">
+          <LinkedText>{text}</LinkedText>
+        </p>
       ) : (
         text && <RichText text={text} streaming={m.streaming} />
       )}

@@ -35,11 +35,18 @@ function useLauncherSize({ launcher, post, quick, modal, question, popup, menuCo
     const element = footer.current;
     let reported = 0;
     function size() {
-      const content = element.offsetHeight + (popup ? menuContent?.offsetHeight || 0 : 0);
+      const menuHeight =
+        !modal && !question && popup && menuContent ? menuContent.offsetHeight + 8 : 0;
+      const content = element.offsetHeight + menuHeight;
       const height = modal ? panel : question ? 330 : content;
       if (reported === height) return;
       reported = height;
-      post('window', 'launcher', { height, request: quick });
+      post('window', 'launcher', {
+        height,
+        request: quick,
+        menuHeight,
+        modelMenu: popup === 'model',
+      });
     }
     size();
     const observer = new ResizeObserver(size);
@@ -113,6 +120,21 @@ export function Composer({
   function keyDown(e) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (commands.navigate(e)) return;
+    if (
+      commands.token &&
+      e.key === 'Backspace' &&
+      !e.repeat &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      e.currentTarget.selectionStart === 0 &&
+      e.currentTarget.selectionEnd === 0
+    ) {
+      e.preventDefault();
+      commands.remove();
+      return;
+    }
     if (
       bot.id &&
       !blocked &&
@@ -216,22 +238,43 @@ export function Composer({
       {!launcher && recommendations}
       {files.length > 0 && (
         <InputGroupAddon align="block-start" className="min-w-0 flex-wrap gap-1">
-          {files.map((path, index) => (
-            <Button
-              key={index}
-              size="xs"
-              variant="secondary"
-              className="max-w-full font-normal"
-              aria-label={'移除 ' + path}
-              title={'移除 ' + path}
-              disabled={blocked}
-              onClick={() => post('removeFile', '', { index, revision })}
-            >
-              {controls.folder && index === files.length - 1 ? <FolderOpen /> : <Paperclip />}
-              <span className="truncate">{path.split(/[\\/]/).at(-1) || path}</span>
-              <X />
-            </Button>
-          ))}
+          {files.map((path, index) => {
+            const folder = controls.folder && index === files.length - 1;
+            const name = path.split(/[\\/]/).at(-1) || path;
+            return (
+              <div
+                className="flex max-w-full min-w-0 items-center rounded-lg bg-muted"
+                key={path + index}
+              >
+                {folder ? (
+                  <span className="flex min-w-0 items-center gap-1 px-2 text-xs">
+                    <FolderOpen />
+                    <span className="truncate">{name}</span>
+                  </span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    title={path}
+                    className="min-w-0"
+                    onClick={() => controls.viewAttachment({ name, path, input: true })}
+                  >
+                    <Paperclip />
+                    <span className="truncate">{name}</span>
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={'移除 ' + name}
+                  disabled={blocked}
+                  onClick={() => post('removeFile', '', { index, revision })}
+                >
+                  <X />
+                </Button>
+              </div>
+            );
+          })}
         </InputGroupAddon>
       )}
     </>
@@ -243,63 +286,79 @@ export function Composer({
     >
       {!launcher && commands.panel}
       {offer && <ReplyHint hint={hint} launcher={launcher} />}
-      <InputGroupTextarea
-        onPaste={(event) => {
-          if (
-            !canSteer &&
-            !blocked &&
-            !locked &&
-            !controls.opening &&
-            pasteReference(event, material, quote)
-          )
-            return;
-          paste(event);
-        }}
-        onDragOver={(event) => {
-          if (
-            Array.from(event.dataTransfer.items).some(
-              (item) => item.kind === 'file' && item.type.startsWith('image/'),
+      <div className="flex min-w-0 items-start">
+        {commands.token && (
+          <Button
+            variant="secondary"
+            size="xs"
+            className="mt-1.5 ml-1 max-w-1/2 shrink-0 bg-ring/10 text-ring"
+            title={'移除 ' + commands.token.title}
+            aria-label={'移除 ' + commands.token.title}
+            onClick={() => commands.remove()}
+          >
+            <commands.token.Icon />
+            <span className="truncate">{commands.token.title}</span>
+            <X />
+          </Button>
+        )}
+        <InputGroupTextarea
+          onPaste={(event) => {
+            if (
+              !canSteer &&
+              !blocked &&
+              !locked &&
+              !controls.opening &&
+              pasteReference(event, material, quote)
             )
-          ) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'copy';
+              return;
+            paste(event);
+          }}
+          onDragOver={(event) => {
+            if (
+              Array.from(event.dataTransfer.items).some(
+                (item) => item.kind === 'file' && item.type.startsWith('image/'),
+              )
+            ) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'copy';
+            }
+          }}
+          onDrop={paste}
+          aria-label="消息"
+          aria-describedby={offer ? 'atd-reply-hint' : undefined}
+          readOnly={controls.opening}
+          rows={1}
+          className={
+            launcher
+              ? 'text-reading max-h-36 min-h-10 min-w-0 px-2 py-2'
+              : '@2xl:text-reading max-h-20 min-h-10 px-3 pt-3 text-sm leading-6 sm:max-h-36'
           }
-        }}
-        onDrop={paste}
-        aria-label="消息"
-        aria-describedby={offer ? 'atd-reply-hint' : undefined}
-        readOnly={controls.opening}
-        rows={1}
-        className={
-          launcher
-            ? 'text-reading max-h-36 min-h-10 min-w-0 px-2 py-2'
-            : '@2xl:text-reading max-h-20 min-h-10 px-3 pt-3 text-sm leading-6 sm:max-h-36'
-        }
-        ref={input}
-        value={draft}
-        onChange={(e) => commands.change(e.target.value)}
-        aria-autocomplete="list"
-        onBlur={commands.close}
-        onFocus={commands.reopen}
-        onKeyDown={keyDown}
-        placeholder={
-          offer
-            ? ''
-            : canSteer
-              ? '给当前任务补充要求'
-              : pasting
-                ? '正在处理图片…'
-                : generating && launcher
-                  ? '正在回复…'
-                  : hasPreview
-                    ? '输入指令，或选择上方操作…'
-                    : material
-                      ? '输入要求'
-                      : image
-                        ? '输入问题'
-                        : prompt
-        }
-      />
+          ref={input}
+          value={commands.value}
+          onChange={(e) => commands.change(e.target.value)}
+          aria-autocomplete="list"
+          onBlur={commands.close}
+          onFocus={commands.reopen}
+          onKeyDown={keyDown}
+          placeholder={
+            offer
+              ? ''
+              : canSteer
+                ? '给当前任务补充要求'
+                : pasting
+                  ? '正在处理图片…'
+                  : generating && launcher
+                    ? '正在回复…'
+                    : hasPreview
+                      ? '输入指令，或选择上方操作…'
+                      : material
+                        ? '输入要求'
+                        : image
+                          ? '输入问题'
+                          : prompt
+          }
+        />
+      </div>
     </div>
   );
   const feedback =
@@ -342,6 +401,7 @@ export function Composer({
   return (
     <footer
       ref={footer}
+      data-floating={launcher && popup && !modal && !question ? '' : undefined}
       data-launcher={launcher || undefined}
       className={
         launcher
@@ -402,7 +462,7 @@ export function Composer({
         />
       ) : launcher ? (
         <>
-          <ScrollArea className={popup === 'add' ? 'max-h-36' : 'max-h-64'} gutter="none">
+          <ScrollArea className="max-h-64" gutter="none">
             {attachments}
           </ScrollArea>
           {hasPreview && (

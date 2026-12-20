@@ -27,6 +27,10 @@ pub fn moved() {
 
 // Windows runs its own modal loop during a border drag. Keep the WebView in
 // step with the client rect even while the outer application loop is suspended.
+pub fn reset_shape() {
+    SIZE.set((0, 0, 0));
+}
+
 pub fn size_changed(h: HWND) {
     let Some(controller) = RESIZING.with_borrow(Clone::clone) else {
         return;
@@ -50,7 +54,7 @@ pub fn size_changed(h: HWND) {
         let region = if diameter == 0 {
             null_mut()
         } else {
-            CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, diameter, diameter)
+            popup::region(h, r.right, r.bottom, diameter)
         };
         if SetWindowRgn(h, region, 1) == 0 && !region.is_null() {
             DeleteObject(region);

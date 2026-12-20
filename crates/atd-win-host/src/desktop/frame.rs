@@ -24,6 +24,10 @@ pub fn visible(h: HWND) -> bool {
     unsafe { IsWindowVisible(h) != 0 && IsIconic(h) == 0 }
 }
 
+pub fn bar_top() -> i32 {
+    BAR_TOP.get()
+}
+
 pub fn launcher() -> bool {
     launcher_height().is_some()
 }
@@ -182,7 +186,7 @@ pub fn dpi_changed(h: HWND, r: &RECT) {
 
 fn place(h: HWND, panel: Panel, fresh: bool) {
     let previous = PANEL.replace(panel);
-    if !fresh && panel == previous {
+    if !fresh && panel == previous && !launcher() {
         return;
     }
     // SAFETY: all positioning calls target the host on the window thread.
@@ -217,6 +221,7 @@ fn place(h: HWND, panel: Panel, fresh: bool) {
         if dpi != GetDpiForWindow(h) {
             position(h, panel, info.rcWork, fresh);
         }
+        web::size_changed(h);
         PLACING.set(false);
     }
 }
@@ -234,8 +239,7 @@ fn position(h: HWND, panel: Panel, r: RECT, fresh: bool) {
             BAR_TOP.set(r.top + (r.bottom - r.top - pixels(h, BAR_HEIGHT)) / 3);
             ((r.left + r.right - w) / 2, BAR_TOP.get())
         } else if launcher() {
-            // Keep the caret stationary when a menu or attachment opens below it.
-            (old.left, BAR_TOP.get())
+            (old.left, BAR_TOP.get() - popup::offset())
         } else if old.right > old.left + 10 {
             (
                 (old.left + old.right - w) / 2,

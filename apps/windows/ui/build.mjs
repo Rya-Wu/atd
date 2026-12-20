@@ -57,7 +57,7 @@ const js = await build({
 const script = js.outputFiles[0].text.replaceAll('</script', '<\\/script');
 const guard = `window.addEventListener('error',function(e){if(!window.atdMounted&&window.chrome&&window.chrome.webview)window.chrome.webview.postMessage({op:'bootError',text:e.message.slice(0,160)+' ('+e.lineno+':'+e.colno+')'})});`;
 const hash = (source) => createHash('sha256').update(source).digest('base64');
-const html = `<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash(guard)}' 'sha256-${hash(script)}'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; font-src data:; base-uri 'none'; form-action 'none'"><title>Atd</title><style>${sheet}\n${fs.readFileSync(deps + '/streamdown/styles.css', 'utf8')}</style><div id="root"></div><script>${guard}</script><script>${script}</script></html>`;
+const html = `<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash(guard)}' 'sha256-${hash(script)}'; style-src 'unsafe-inline'; img-src data: blob:; frame-src about:; worker-src blob:; font-src data:; base-uri 'none'; form-action 'none'"><title>Atd</title><style>${sheet}\n${fs.readFileSync(deps + '/streamdown/styles.css', 'utf8')}</style><div id="root"></div><script>${guard}</script><script>${script}</script></html>`;
 fs.writeFileSync('workbench.html', html);
 if (process.env.ATD_UI_INPUTS)
   fs.writeFileSync(

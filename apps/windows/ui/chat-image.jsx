@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { PreviewContext } from './preview-files';
+
 import { Check, Copy, Expand, ImageOff, Maximize, Minimize, X } from 'lucide-react';
 import { Button } from '@atd/ui/components/button';
 import {
@@ -55,7 +57,8 @@ const sizes = {
   assistant: 'max-h-72 max-w-full @sm:max-h-96 @xl:max-w-lg',
 };
 
-export function ChatImage({ src, alt, kind = 'assistant', onPreview }) {
+export function ChatImage({ src, alt, kind = 'assistant', onPreview, user = false }) {
+  const preview = useContext(PreviewContext);
   const [failed, fail] = useState('');
   const [actual, zoom] = useState(false);
   const [dimensions, measure] = useState('');
@@ -65,6 +68,27 @@ export function ChatImage({ src, alt, kind = 'assistant', onPreview }) {
   )
     return <ImageFallback alt={alt} src={src} />;
   const title = alt || '图片';
+  if (preview && embeddedImage(src)) {
+    const input = kind === 'user' || kind === 'draft' || kind === 'launcher' || user;
+    return (
+      <button
+        type="button"
+        aria-label={'查看' + title}
+        className={cn(
+          'inline-flex w-fit max-w-full cursor-zoom-in overflow-hidden rounded-xl border bg-muted align-middle',
+          kind === 'tile' && 'aspect-video w-full',
+        )}
+        onClick={() => preview.open({ name: input ? '输入图片' : '回复图片', src, input })}
+      >
+        <img
+          src={src}
+          alt={title}
+          className={cn('block object-contain', sizes[kind])}
+          onError={() => fail(src)}
+        />
+      </button>
+    );
+  }
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -138,6 +162,7 @@ export function MessageImages({ pictures, user = false }) {
       {pictures.map((src, i) => (
         <ChatImage
           key={i}
+          user={user}
           src={src}
           kind={gallery ? 'tile' : user ? 'user' : 'assistant'}
           alt={(user ? '发送的图片' : '模型生成的图片') + (gallery ? ' ' + (i + 1) : '')}

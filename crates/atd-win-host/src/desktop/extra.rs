@@ -91,6 +91,10 @@ impl App {
         });
     }
     pub(super) fn extra_request(&mut self, op: &str, v: &Value) -> bool {
+        if matches!(op, "previewWebsite" | "openWebsite") {
+            preview::request(self, op, v);
+            return true;
+        }
         let field = |key: &str| v[key].as_str().unwrap_or_default().to_owned();
         if matches!(op, "steer" | "pause" | "suggest") {
             if let Some(task) = self.task {
@@ -107,6 +111,17 @@ impl App {
                         text: field("text"),
                         pause: op == "pause",
                     });
+                }
+            }
+            return true;
+        }
+        if op == "previewInput" {
+            if let Some(request) = v["request"].as_u64() {
+                let path = field("text");
+                if self.files.contains(&path) {
+                    self.query(Action::PreviewInput { path }, request);
+                } else {
+                    self.post(json!({"type":"query","request":request,"error":"附件已移除。"}));
                 }
             }
             return true;

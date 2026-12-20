@@ -1,3 +1,4 @@
+import { ChatLink } from './preview-links';
 import { ChatImage } from './chat-image';
 import { embeddedImage } from './image-source';
 import { Flowchart } from './flowchart';
@@ -138,14 +139,7 @@ function chatUrl(url, key, node) {
 }
 
 const components = {
-  a: ({ children, href }) => (
-    <span>
-      {children}
-      {/^https?:\/\//i.test(href) && href !== children && (
-        <span className="text-sm wrap-anywhere text-muted-foreground">（{href}）</span>
-      )}
-    </span>
-  ),
+  a: ChatLink,
   img: ({ alt, src }) => <ChatImage src={src} alt={alt} />,
   table: ({ children }) => (
     <ScrollArea orientation="horizontal" className="max-w-full rounded-xl border bg-background">

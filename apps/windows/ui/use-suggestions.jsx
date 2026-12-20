@@ -50,6 +50,16 @@ export function useSuggestions(props) {
   const root = useRef(null);
   const active =
     !dismissed && !blocked && !popup && !modal && !question && /^\/[^\s/]*$/.test(draft);
+  // Preserve the exact wire command in draft, including while navigating between conversations.
+  const selected =
+    draft.startsWith('/') &&
+    commands(props).find(
+      ([name, , Icon]) =>
+        Icon &&
+        draft.startsWith('/' + name + ' ') &&
+        (name === 'swarm' || props.skills.includes(name) || props.userCommands?.includes(name)),
+    );
+  const prefix = selected ? '/' + selected[0] + ' ' : '';
   const filter = active ? draft.slice(1).toLocaleLowerCase() : '';
   const matches = active
     ? commands(props).filter(([name, title]) =>
@@ -124,10 +134,19 @@ export function useSuggestions(props) {
   }
   return {
     navigate,
+    token: selected && {
+      title: selected[0] === 'swarm' ? selected[1] : selected[0],
+      Icon: selected[2],
+    },
+    value: draft.slice(prefix.length),
+    remove() {
+      edit(draft.slice(prefix.length));
+      input.current?.focus();
+    },
     change(text) {
       dismiss(false);
       highlight(0);
-      edit(text);
+      edit(prefix + text);
     },
     close: () => dismiss(true),
     reopen: () => dismiss(false),

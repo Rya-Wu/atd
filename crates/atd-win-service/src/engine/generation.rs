@@ -49,6 +49,7 @@ pub(super) fn answer(
         if !schemas.is_empty() {
             guidance.push_str(" 最终回复简述结果和本轮实际交付的图片、文档或文件，说明各产物的内容。成功的浏览器截图和附图会自动显示在正文末尾，无需重复附加。不要声称失败的操作已交付。");
         }
+        guidance.push_str(" 正文中的网址使用带有简短准确名称的 Markdown 链接，不在名称后重复网址。生成独立 HTML 页面时，使用 .html 文件名或仅输出一个完整的 html 代码块。");
         let limit = gateway::input_limit(&s.dir)?;
         if schemas
             .iter()

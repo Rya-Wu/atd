@@ -1,3 +1,5 @@
+import { PreviewContext, inventory, htmlFile } from './preview-files';
+import { PreviewPane } from './preview-pane';
 import { updateActivity, markStopped } from './activity-state';
 import { formatCode } from './format-code';
 import { hasUnsavedDocument } from './document-state';
@@ -47,6 +49,8 @@ export function App() {
   const [modal, setModal] = useState(''),
     [railOpen, setRail] = useState(false),
     [popup, menu] = useState('');
+  const [asset, setAsset] = useState(null);
+  const listFiles = useCallback(() => inventory(lines), [lines]);
   const [doc, preview] = useState(false),
     [wide, enlarge] = useState(false),
     [width, measure] = useState(innerWidth),
@@ -287,16 +291,32 @@ export function App() {
     workspace(doc || lastView === 'expand');
   }
   const openDocument = useCallback(() => {
+    setAsset(null);
     if (!large) workspace(true);
     preview(true);
     enlarge(false);
   }, [large, workspace]);
   const viewAttachment = useCallback(
     (document) => {
+      if (document.src || document.url || document.input || htmlFile(document)) {
+        if (!large) workspace(true);
+        setAsset((previous) => ({ ...document, sequence: (previous?.sequence ?? 0) + 1 }));
+        preview(true);
+        return;
+      }
+      if (page.original === document.body && page.originalName === document.name)
+        return openDocument();
       if (page.name === document.name && page.body === document.body) return openDocument();
       function view() {
         propose(null);
-        setPage((old) => ({ id: old.id + 1, ...document, saved: document.body, reading: true }));
+        setPage((old) => ({
+          id: old.id + 1,
+          ...document,
+          original: document.body,
+          originalName: document.name,
+          saved: document.body,
+          reading: true,
+        }));
         openDocument();
       }
       if (dirty)
@@ -310,7 +330,7 @@ export function App() {
         });
       else view();
     },
-    [page.name, page.body, dirty, openDocument],
+    [page.name, page.body, page.original, page.originalName, dirty, openDocument, large, workspace],
   );
   function startSelection(text, source, file) {
     if (returnTo && !task && (draft || material || image || files.length || folder)) {
@@ -435,7 +455,7 @@ export function App() {
         )
       )
         return;
-      if (doc && !launcher && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 's') {
+      if (doc && !asset && !launcher && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (!blocked && change?.docId !== page.id) documentPost('save', page.body);
         return;
@@ -448,7 +468,10 @@ export function App() {
         )
           return;
         if (result && !result.pending) setResult(null);
-        else post('window', 'hide');
+        else if (doc && !launcher) {
+          if (wide) enlarge(false);
+          else preview(false);
+        } else post('window', 'hide');
       }
     }
     window.addEventListener('keydown', shortcut);
@@ -593,6 +616,7 @@ export function App() {
       setDrawer(false);
       if (!returning) {
         preview(false);
+        setAsset(null);
         enlarge(false);
       }
       select(next);
@@ -884,6 +908,7 @@ export function App() {
         'info',
         'conversation',
         'replay',
+        'input_preview',
         'bot',
       ].includes(v.type)
     ) {
@@ -1157,6 +1182,9 @@ export function App() {
           } else if (v.text?.trim()) quote({ label: '剪贴板', text: v.text, source: v.source });
         }
         break;
+      case 'popupSide':
+        document.documentElement.toggleAttribute('data-menu-below', v.below);
+        break;
       case 'focus':
         if (!document.querySelector('[role=dialog]')) input.current?.focus();
         break;
@@ -1191,6 +1219,19 @@ export function App() {
           req.owner = v.profile;
         }
         break;
+      case 'input_preview': {
+        const add = (line) => ({ ...line, previews: { ...line.previews, [v.index]: v.body } });
+        if (req?.op === 'open' || req?.op === 'earlier') {
+          const last = req.messages.at(-1);
+          if (last?.role === 'user') req.messages[req.messages.length - 1] = add(last);
+        } else if (req?.op === 'send') {
+          setLines((old) => {
+            const i = old.findLastIndex((line) => line.role === 'user');
+            return i < 0 ? old : old.with(i, add(old[i]));
+          });
+        }
+        break;
+      }
       case 'replay':
         if (req) req.messages.push(v);
         break;
@@ -1576,6 +1617,7 @@ export function App() {
     <Composer
       {...{
         launcher,
+        viewAttachment,
         quick,
         question,
         material,
@@ -1656,56 +1698,201 @@ export function App() {
       }}
       files={folder ? [...files, folder] : files}
       bots={[base, ...bots]}
-      restoreDocument={!doc && dirty ? openDocument : null}
+      restoreDocument={(!doc || asset) && dirty ? openDocument : null}
     />
   );
+  const previews = useMemo(
+    () => ({ listFiles, open: viewAttachment, page, openDocument }),
+    [listFiles, viewAttachment, page, openDocument],
+  );
   return (
-    <div
-      data-window={view}
-      onPointerDownCapture={(event) => {
-        if (event.button !== 0) return;
-        if (launcher) {
-          const el = event.target;
-          if (
-            !modal &&
-            !popup &&
-            !question &&
-            (el.matches('[data-launcher], [data-window]') || el.closest('[data-drag-handle]')) &&
-            !el.closest('button,input,textarea,[role="button"]')
-          ) {
-            event.preventDefault();
-            post('window', 'drag');
+    <PreviewContext.Provider value={previews}>
+      <div
+        data-window={view}
+        onPointerDownCapture={(event) => {
+          if (event.button !== 0) return;
+          if (launcher) {
+            const el = event.target;
+            if (
+              !modal &&
+              !popup &&
+              !question &&
+              (el.matches('[data-launcher], [data-window]') || el.closest('[data-drag-handle]')) &&
+              !el.closest('button,input,textarea,[role="button"]')
+            ) {
+              event.preventDefault();
+              post('window', 'drag');
+            }
+            return;
           }
-          return;
-        }
-        const { clientX: x, clientY: y } = event;
-        if (Math.min(x, y, innerWidth - x, innerHeight - y) < 5) {
-          post('window', 'resize');
-        }
-      }}
-      className="flex h-screen flex-col overflow-hidden font-sans text-foreground"
-    >
-      {launcher ? (
-        composer
-      ) : (
-        <WindowBar
-          key={view}
-          {...{ post, title, large, workspace, background, tint, paintBackground }}
-          toggleRail={() =>
-            width < (doc ? 1024 : 640) || wide ? setDrawer(true) : setRail(!railOpen)
+          const { clientX: x, clientY: y } = event;
+          if (Math.min(x, y, innerWidth - x, innerHeight - y) < 5) {
+            post('window', 'resize');
           }
-        />
-      )}
-      {(!launcher || doc) && (
-        <div
-          id="workarea"
-          className={
-            launcher
-              ? 'hidden'
-              : 'flex min-h-0 flex-1 overflow-hidden motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-out motion-safe:fade-in-75 motion-safe:slide-in-from-bottom-1'
-          }
-        >
-          {railOpen && !wide && width >= (doc ? 1024 : 640) && (
+        }}
+        className="flex h-screen flex-col overflow-hidden font-sans text-foreground"
+      >
+        {launcher ? (
+          composer
+        ) : (
+          <WindowBar
+            key={view}
+            {...{ post, title, large, workspace, background, tint, paintBackground }}
+            toggleRail={() =>
+              width < (doc ? 1024 : 640) || wide ? setDrawer(true) : setRail(!railOpen)
+            }
+          />
+        )}
+        {(!launcher || doc) && (
+          <div
+            id="workarea"
+            className={
+              launcher
+                ? 'hidden'
+                : 'flex min-h-0 flex-1 overflow-hidden motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-out motion-safe:fade-in-75 motion-safe:slide-in-from-bottom-1'
+            }
+          >
+            {railOpen && !wide && width >= (doc ? 1024 : 640) && (
+              <Sidebar
+                {...{
+                  spaces,
+                  collapsed,
+                  collapse,
+                  startSpace,
+                  jobs,
+                  archivedJobs,
+                  historyAction,
+                  canBrowse,
+                  turnStates,
+                  id,
+                  go,
+                  blocked,
+                  show,
+                }}
+              />
+            )}
+            <Group
+              className="min-w-0 flex-1"
+              defaultLayout={split ? sizes : undefined}
+              onLayoutChanged={(v) => {
+                if (v.chat && v.page) setSizes(v);
+              }}
+            >
+              {(!doc || split) && (
+                <Panel id="chat" minSize={split ? 310 : 0}>
+                  <main className="flex h-full min-w-0 flex-col">
+                    <Transcript
+                      {...{
+                        home,
+                        lines,
+                        busy,
+                        approval,
+                        request,
+                        viewportRef,
+                        onRead: ({ currentTarget: t }) => {
+                          if (!t.clientHeight) return;
+                          reading.current = t.scrollTop;
+                          following.current = t.scrollHeight - t.clientHeight - t.scrollTop < 48;
+                          setAway(!following.current);
+                        },
+                        post,
+                        workspace,
+                        large,
+                        bot,
+                        bots,
+                        viewAttachment,
+                        notice,
+                      }}
+                      earlier={earlier}
+                      locked={locked}
+                      recovery={recovery}
+                      restoreFailed={restoreFailed}
+                      operation={
+                        activity?.op === 'send' && !activity.accepted ? 'sending' : activity?.op
+                      }
+                      progress={progress}
+                      resumeRun={() => {
+                        recover(null);
+                        request('resumeRun', task);
+                      }}
+                    />
+                    {!launcher && composer}
+                  </main>
+                </Panel>
+              )}
+              {split && (
+                <Split
+                  aria-label="调整文档宽度"
+                  className="w-px bg-border transition-colors hover:bg-ring focus-visible:bg-ring"
+                />
+              )}
+              {doc && (
+                <Panel id="page" minSize={split ? 310 : 0}>
+                  {asset ? (
+                    <PreviewPane
+                      key={asset.sequence}
+                      file={asset}
+                      wide={wide}
+                      enlarge={enlarge}
+                      canSplit={width >= 660}
+                      close={() => {
+                        enlarge(false);
+                        preview(false);
+                      }}
+                    >
+                      {!!approval && !split && (
+                        <Approval {...{ approval, busy, locked, request }} />
+                      )}
+                    </PreviewPane>
+                  ) : (
+                    <DocumentPane
+                      {...{
+                        page,
+                        setPage,
+                        wide,
+                        enlarge,
+                        preview,
+                        post: documentPost,
+                        change,
+                        propose,
+                      }}
+                      busy={blocked}
+                      locked={locked}
+                      comment={rewrite}
+                      visible={!launcher && !modal && !question && !drawer}
+                      canSplit={width >= 660}
+                      onNew={() => {
+                        move('');
+                        preview(true);
+                      }}
+                      feedback={
+                        !split && {
+                          text: info,
+                          error: failure && info === failure,
+                          generating: ['send', 'decide'].includes(activity?.op),
+                          edit: activity?.editing,
+                          stop: () => post('stop'),
+                        }
+                      }
+                    >
+                      {!!approval && !split && (
+                        <Approval {...{ approval, busy, locked, request }} />
+                      )}
+                    </DocumentPane>
+                  )}
+                </Panel>
+              )}
+            </Group>
+          </div>
+        )}
+        <Sheet open={drawer} onOpenChange={setDrawer}>
+          <SheetContent
+            side="left"
+            className="w-56 gap-0 bg-sidebar p-0"
+            overlayClassName="bg-foreground/15"
+          >
+            <SheetTitle className="sr-only">工作台导航</SheetTitle>
+            <SheetDescription className="sr-only">切换会话、Bot 和设置</SheetDescription>
             <Sidebar
               {...{
                 spaces,
@@ -1723,180 +1910,61 @@ export function App() {
                 show,
               }}
             />
-          )}
-          <Group
-            className="min-w-0 flex-1"
-            defaultLayout={split ? sizes : undefined}
-            onLayoutChanged={(v) => {
-              if (v.chat && v.page) setSizes(v);
-            }}
-          >
-            {(!doc || split) && (
-              <Panel id="chat" minSize={split ? 310 : 0}>
-                <main className="flex h-full min-w-0 flex-col">
-                  <Transcript
-                    {...{
-                      home,
-                      lines,
-                      busy,
-                      approval,
-                      request,
-                      viewportRef,
-                      onRead: ({ currentTarget: t }) => {
-                        if (!t.clientHeight) return;
-                        reading.current = t.scrollTop;
-                        following.current = t.scrollHeight - t.clientHeight - t.scrollTop < 48;
-                        setAway(!following.current);
-                      },
-                      post,
-                      workspace,
-                      large,
-                      bot,
-                      bots,
-                      viewAttachment,
-                      notice,
-                    }}
-                    earlier={earlier}
-                    locked={locked}
-                    recovery={recovery}
-                    restoreFailed={restoreFailed}
-                    operation={
-                      activity?.op === 'send' && !activity.accepted ? 'sending' : activity?.op
-                    }
-                    progress={progress}
-                    resumeRun={() => {
-                      recover(null);
-                      request('resumeRun', task);
-                    }}
-                  />
-                  {!launcher && composer}
-                </main>
-              </Panel>
-            )}
-            {split && (
-              <Split
-                aria-label="调整文档宽度"
-                className="w-px bg-border transition-colors hover:bg-ring focus-visible:bg-ring"
-              />
-            )}
-            {doc && (
-              <Panel id="page" minSize={split ? 310 : 0}>
-                <DocumentPane
-                  {...{
-                    page,
-                    setPage,
-                    wide,
-                    enlarge,
-                    preview,
-                    post: documentPost,
-                    change,
-                    propose,
-                  }}
-                  busy={blocked}
-                  locked={locked}
-                  comment={rewrite}
-                  visible={!launcher && !modal && !question && !drawer}
-                  canSplit={width >= 660}
-                  onNew={() => {
-                    move('');
-                    preview(true);
-                  }}
-                  feedback={
-                    !split && {
-                      text: info,
-                      error: failure && info === failure,
-                      generating: ['send', 'decide'].includes(activity?.op),
-                      edit: activity?.editing,
-                      stop: () => post('stop'),
-                    }
-                  }
-                >
-                  {!!approval && !split && <Approval {...{ approval, busy, locked, request }} />}
-                </DocumentPane>
-              </Panel>
-            )}
-          </Group>
-        </div>
-      )}
-      <Sheet open={drawer} onOpenChange={setDrawer}>
-        <SheetContent
-          side="left"
-          className="w-56 gap-0 bg-sidebar p-0"
-          overlayClassName="bg-foreground/15"
-        >
-          <SheetTitle className="sr-only">工作台导航</SheetTitle>
-          <SheetDescription className="sr-only">切换会话、Bot 和设置</SheetDescription>
-          <Sidebar
-            {...{
-              spaces,
-              collapsed,
-              collapse,
-              startSpace,
-              jobs,
-              archivedJobs,
-              historyAction,
-              canBrowse,
-              turnStates,
-              id,
-              go,
-              blocked,
-              show,
+          </SheetContent>
+        </Sheet>
+        {picking && (
+          <WorkspacePicker
+            ref={folderReply}
+            spaces={spaces}
+            close={() => pick('')}
+            choose={(path) => {
+              pick('');
+              if (picking === 'recent') startSpace('add', '', path);
+              else spaceAction('add', '', path);
             }}
           />
-        </SheetContent>
-      </Sheet>
-      {picking && (
-        <WorkspacePicker
-          ref={folderReply}
-          spaces={spaces}
-          close={() => pick('')}
-          choose={(path) => {
-            pick('');
-            if (picking === 'recent') startSpace('add', '', path);
-            else spaceAction('add', '', path);
+        )}
+        <Question question={question} close={() => ask(null)} />
+        <Panels
+          {...{
+            launcher,
+            switchBot,
+            notice,
+            shortcuts,
+            spaces,
+            spaceAction,
+            hintEnabled: spaces.hints,
+            setHintEnabled: (v) => {
+              setHint('');
+              spaceAction('hints', '', v ? 'on' : 'off');
+            },
+            modal,
+            open,
+            info,
+            jobs,
+            go,
+            selection,
+            selectedFile,
+            canBrowse,
+            applySelection,
+            dismissSelection: () => post('window', 'hide'),
+            image: picture ? 'data:' + picture.mime + ';base64,' + picture.data : '',
+            blocked,
+            data,
+            configure,
+            bots,
+            request,
+            busy,
+            listing,
+            servers,
+            failure,
+            clipboard,
+            setClipboard: (enabled) => post('clipboardSetting', '', { enabled }),
+            skills,
           }}
         />
-      )}
-      <Question question={question} close={() => ask(null)} />
-      <Panels
-        {...{
-          launcher,
-          switchBot,
-          notice,
-          shortcuts,
-          spaces,
-          spaceAction,
-          hintEnabled: spaces.hints,
-          setHintEnabled: (v) => {
-            setHint('');
-            spaceAction('hints', '', v ? 'on' : 'off');
-          },
-          modal,
-          open,
-          info,
-          jobs,
-          go,
-          selection,
-          selectedFile,
-          canBrowse,
-          applySelection,
-          dismissSelection: () => post('window', 'hide'),
-          image: picture ? 'data:' + picture.mime + ';base64,' + picture.data : '',
-          blocked,
-          data,
-          configure,
-          bots,
-          request,
-          busy,
-          listing,
-          servers,
-          failure,
-          clipboard,
-          setClipboard: (enabled) => post('clipboardSetting', '', { enabled }),
-          skills,
-        }}
-      />
-    </div>
+      </div>
+    </PreviewContext.Provider>
   );
 }
 createRoot(document.getElementById('root')).render(<App />);

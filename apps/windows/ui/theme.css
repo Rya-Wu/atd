@@ -134,8 +134,30 @@ footer:not([data-launcher]) [data-slot='input-group']:has(textarea:focus) {
   }
 }
 
+/* Keep the menu rectangles aligned with the two regions in popup.rs. */
 .launcher-model {
-  width: var(--radix-popover-trigger-width);
+  width: 240px;
+}
+.launcher-add {
+  width: 272px;
+}
+[data-floating] {
+  margin-top: auto;
+}
+[data-menu-below] [data-floating] {
+  margin-top: 0;
+}
+[data-radix-popper-content-wrapper]:has(.launcher-model, .launcher-add) {
+  transform: none !important;
+  inset: 0 auto auto 16px !important;
+}
+[data-radix-popper-content-wrapper]:has(.launcher-model) {
+  left: auto !important;
+  right: 48px !important;
+}
+[data-menu-below] [data-radix-popper-content-wrapper]:has(.launcher-model, .launcher-add) {
+  top: auto !important;
+  bottom: 0 !important;
 }
 .add-options [cmdk-group]:not([hidden]) ~ [cmdk-group]:not([hidden]) {
   margin-top: 0.25rem;

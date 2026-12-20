@@ -25,14 +25,16 @@ export function attachedDocument(step) {
     typeof name !== 'string' ||
     !name ||
     typeof args.text !== 'string' ||
-    (step.name === 'write_file' && !/\.(md|txt|markdown)$/i.test(name))
+    (step.name === 'write_file' && !/\.(md|txt|markdown|html?)$/i.test(name))
   )
     return null;
-  return { name: /\.(md|txt|markdown)$/i.test(name) ? name : name + '.md', body: args.text };
+  return { name: /\.(md|txt|markdown|html?)$/i.test(name) ? name : name + '.md', body: args.text };
 }
 
 // Models without tools can still deliver a whole document in a Markdown fence.
 export function fencedDocument(text) {
+  const html = text?.trim().match(/^```html\s*\n([\s\S]+?)\n```$/i);
+  if (html && !/^\s*```/m.test(html[1])) return { name: '生成的网页.html', body: html[1] };
   const match = text?.trim().match(/^```(?:markdown|md|document)\s*\n([\s\S]+?)\n```$/i);
   if (!match || /^\s*```/m.test(match[1])) return null;
   const title = match[1]

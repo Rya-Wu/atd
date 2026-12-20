@@ -1,6 +1,8 @@
+import { htmlFile } from './preview-files';
 import { memo, useState, useLayoutEffect, useRef } from 'react';
 import {
   FileText,
+  FileCode2,
   FolderOpen,
   Terminal,
   ChevronRight,
@@ -57,17 +59,22 @@ const states = {
   stopped: '已停止',
 };
 export function DocumentCard({ document, openDocument }) {
+  const html = htmlFile(document);
   return (
     <Button
       variant="outline"
       className="h-auto w-full max-w-sm justify-start gap-3 rounded-xl p-3 text-left"
       onClick={() => openDocument(document)}
     >
-      <FileText className="size-5 text-ring" />
+      {html ? (
+        <FileCode2 className="size-5 shrink-0 text-status-amber" />
+      ) : (
+        <FileText className="size-5 text-ring" />
+      )}
       <span className="grid min-w-0 gap-1">
         <span className="truncate">{document.name}</span>
         <span className="text-xs font-normal text-muted-foreground">
-          查看与编辑 · {document.body.length.toLocaleString()} 字符
+          {html ? '预览网页' : '查看与编辑'} · {document.body.length.toLocaleString()} 字符
         </span>
       </span>
       <ArrowUpRight className="ml-auto text-muted-foreground" />
