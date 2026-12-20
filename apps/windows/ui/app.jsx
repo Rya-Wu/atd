@@ -1,3 +1,4 @@
+import { conversationTitle } from './conversation-title';
 import { PreviewContext, inventory, htmlFile } from './preview-files';
 import { PreviewPane } from './preview-pane';
 import { updateActivity, markStopped } from './activity-state';
@@ -170,7 +171,8 @@ export function App() {
   useEffect(() => post('documentDirty', '', { dirty }), [dirty]);
   const bot = bots.find((b) => b.id === active) || base,
     id = jobs.findIndex((j) => j[1] === task),
-    title = jobs[id]?.[0] || archivedJobs.find((j) => j[1] === task)?.[0] || '新对话';
+    rawTitle = jobs[id]?.[0] || archivedJobs.find((j) => j[1] === task)?.[0] || '新对话';
+  const { title } = conversationTitle(rawTitle, task, spaces);
   const large = view === 'expand',
     launcher = view === 'launcher';
   const split = doc && !wide && width >= 660;

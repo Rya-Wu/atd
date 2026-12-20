@@ -47,6 +47,9 @@ impl Store {
         CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,title TEXT NOT NULL,profile TEXT NOT NULL,end_pos INTEGER DEFAULT 0,updated INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS effects(task INTEGER,call TEXT,PRIMARY KEY(task,call));
         CREATE TABLE IF NOT EXISTS archived(task INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS automation_tasks(task INTEGER PRIMARY KEY);
+        CREATE TRIGGER IF NOT EXISTS clean_automation_tasks AFTER DELETE ON tasks
+            BEGIN DELETE FROM automation_tasks WHERE task=OLD.id; END;
         CREATE TABLE IF NOT EXISTS task_spaces(task INTEGER PRIMARY KEY,space TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY,name TEXT,folder TEXT UNIQUE COLLATE NOCASE,mode TEXT);
         CREATE TABLE IF NOT EXISTS preferences(name TEXT PRIMARY KEY,value TEXT);

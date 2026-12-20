@@ -20,13 +20,20 @@ pub(super) fn send(s: &Store, emit: &mut Sink<'_>) -> Result<()> {
     let active = s.history()?;
     let archived = s.conversations(true)?;
     let mut threads = std::collections::BTreeMap::new();
+    let mut automated = Vec::new();
+    let mut origin =
+        s.db.prepare("SELECT 1 FROM automation_tasks WHERE task=?")
+            .map_err(error)?;
     for (task, _) in active.iter().chain(&archived) {
+        if origin.exists([task.get()]).map_err(error)? {
+            automated.push(task.to_string());
+        }
         if let Some(space) = membership(s, *task)? {
             threads.insert(task.to_string(), space);
         }
     }
     let spaces =
-        json!({"permission":permission(s)?,"items":items,"selected":selected,"hints":hints,"threads":threads}).to_string();
+        json!({"permission":permission(s)?,"items":items,"selected":selected,"hints":hints,"threads":threads,"automated":automated}).to_string();
     emit(Event::Catalog {
         spaces,
         active,

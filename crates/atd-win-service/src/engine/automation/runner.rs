@@ -110,6 +110,9 @@ pub(super) fn run(s: &Store, task: Id, op: Id, id: Id, key: u64) -> Result<bool>
         &format!("[{}] {}", r.kind, r.prompt),
         &gateway::conversation_id(&s.dir)?,
     )?;
+    // The rule's last run changes on every trigger. Keep the origin with the conversation.
+    tx.execute("INSERT INTO automation_tasks(task) VALUES(?)", [task.get()])
+        .map_err(error)?;
     s.db.execute(
         "INSERT OR REPLACE INTO wake_runs(rule,op,at) VALUES(?,?,?)",
         params![id.get(), op.get(), at],

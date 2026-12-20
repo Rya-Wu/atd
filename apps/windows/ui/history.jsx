@@ -1,3 +1,5 @@
+import { conversationTitle } from './conversation-title';
+import { Badge } from '@atd/ui/components/badge';
 import { useMemo, useState } from 'react';
 import {
   ChevronRight,
@@ -40,7 +42,17 @@ function selectTitle(node) {
   node?.focus();
   node?.select();
 }
-function HistoryRow({ status, title, selected, archived, blocked, canBrowse, select, action }) {
+function HistoryRow({
+  status,
+  automated,
+  title,
+  selected,
+  archived,
+  blocked,
+  canBrowse,
+  select,
+  action,
+}) {
   const [editing, edit] = useState(false);
   function commands(Item) {
     const Icon = archived ? ArchiveRestore : Archive;
@@ -85,13 +97,18 @@ function HistoryRow({ status, title, selected, archived, blocked, canBrowse, sel
       <ContextMenuTrigger asChild disabled={blocked}>
         <div className="conversation-row group flex min-w-0 items-center gap-1 rounded-xl pr-1 focus-within:bg-sidebar-accent hover:bg-sidebar-accent has-aria-current:bg-sidebar-accent">
           <button
-            className="min-w-0 flex-1 truncate py-2 pl-3 text-left text-sm disabled:opacity-50"
+            className="flex min-w-0 flex-1 items-center gap-1.5 py-2 pl-3 text-left text-sm disabled:opacity-50"
             aria-current={selected ? 'page' : undefined}
             disabled={blocked && !canBrowse}
             title={title}
             onClick={select}
           >
-            {title}
+            {automated && (
+              <Badge variant="status" tone="blue" className="px-1.5">
+                自动化
+              </Badge>
+            )}
+            <span className="truncate">{title}</span>
           </button>
           {status && <output className="shrink-0 text-xs text-muted-foreground">{status}</output>}
           <DropdownMenu>
@@ -135,11 +152,17 @@ export function Sidebar({
   const groups = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     const bySpace = new Map();
-    (archived ? archivedJobs : jobs).forEach(([title, key], index) => {
-      if (query && !title.toLocaleLowerCase().includes(query)) return;
+    (archived ? archivedJobs : jobs).forEach(([raw, key], index) => {
+      const { title, automated } = conversationTitle(raw, key, spaces);
+      if (
+        query &&
+        !raw.toLocaleLowerCase().includes(query) &&
+        !(automated && '自动化'.includes(query))
+      )
+        return;
       const space = spaces.threads?.[key] || '';
       if (!bySpace.has(space)) bySpace.set(space, []);
-      bySpace.get(space).push({ title, key, index });
+      bySpace.get(space).push({ title, key, index, automated });
     });
     return [...spaces.items, { id: '', name: '普通对话' }]
       .map((space) => ({ ...space, rows: bySpace.get(space.id) || [] }))
@@ -310,10 +333,11 @@ export function Sidebar({
                   spaces.items.length ? 'grid min-w-0 gap-0.5 pl-3' : 'grid min-w-0 gap-0.5'
                 }
               >
-                {group.rows.map(({ title, key, index }) => (
+                {group.rows.map(({ title, key, index, automated }) => (
                   <HistoryRow
                     key={key}
                     title={title}
+                    automated={automated}
                     archived={archived}
                     canBrowse={canBrowse}
                     status={turnStates[key]}
