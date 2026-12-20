@@ -14,12 +14,12 @@ import {
   ContextMenuItem,
 } from '@atd/ui/components/context-menu';
 import { Fragment, memo, useState, useRef } from 'react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Item, ItemContent, ItemTitle, ItemActions } from '@atd/ui/components/item';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Empty, EmptyHeader, EmptyTitle, EmptyContent } from '@atd/ui/components/empty';
 import { Spinner } from '@atd/ui/components/spinner';
-import { Check, Copy, FilePenLine, PanelLeftOpen } from 'lucide-react';
+import { Check, Copy, PanelLeftOpen } from 'lucide-react';
 import { MessageImages } from './chat-image';
 import { RichText } from './markdown';
 import logo from '../assets/icon-128.png';
@@ -135,17 +135,6 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
         {m.streaming && <Spinner className="size-3.5 shrink-0 text-muted-foreground" />}
         {!m.streaming && text && (
           <div className="ml-auto flex items-center gap-0.5 text-muted-foreground">
-            {!document && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="在文档中编辑"
-                title="在文档中编辑"
-                onClick={() => viewAttachment({ name: '回复.md', body: text })}
-              >
-                <FilePenLine />
-              </Button>
-            )}
             <Button
               variant="ghost"
 

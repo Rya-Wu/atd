@@ -96,7 +96,9 @@ export function turnAttachments(lines, pending) {
 export function turnActivities(lines, pending) {
   const groups = new Map();
   let indexes = [];
+  let started;
   lines.forEach((line, i) => {
+    if (line.role === 'user') started = line.at;
     if (line.steps) indexes.push(i);
     const last = i === lines.length - 1;
     if (!last && lines[i + 1].role !== 'user') return;
@@ -111,7 +113,9 @@ export function turnActivities(lines, pending) {
         !steps.some((step) => step.state === 'working');
       if (active || finished) {
         const status = !active ? '' : line.streaming ? '正在撰写回复' : '正在处理';
-        const group = { steps, status };
+        const end = line.finishedAt ?? line.at;
+        const seconds = started > 0 && end >= started ? Math.floor(end - started) : null;
+        const group = { steps, status, seconds };
         for (const index of indexes) groups.set(index, index === indexes[0] ? group : null);
       }
     }

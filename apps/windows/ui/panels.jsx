@@ -1,4 +1,4 @@
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { cn } from '@atd/ui/lib/utils';
 import {
   Dialog,

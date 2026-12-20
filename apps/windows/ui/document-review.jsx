@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { diffChars, diffLines } from 'diff';
 import { Check, Copy, PenLine, Square } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Spinner } from '@atd/ui/components/spinner';
 import {

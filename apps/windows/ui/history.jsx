@@ -19,7 +19,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@atd/ui/components/collapsible';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Input } from '@atd/ui/components/input';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import {
@@ -129,6 +129,7 @@ export function Sidebar({
   blocked,
   show,
 }) {
+  const [renaming, rename] = useState(null);
   const [search, filter] = useState('');
   const [archived, archive] = useState(false);
   const groups = useMemo(() => {
@@ -236,25 +237,57 @@ export function Sidebar({
             >
               {spaces.items.length > 0 && (
                 <div className="group/project flex min-w-0 items-center gap-0.5">
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="group min-w-0 flex-1 justify-start gap-1 px-1.5 text-xs text-muted-foreground aria-pressed:text-foreground"
-                      aria-pressed={
-                        (jobs[id] ? spaces.threads?.[jobs[id][1]] || '' : spaces.selected) ===
-                        group.id
-                      }
-                      title={group.folder || group.name}
-                    >
-                      <ChevronRight className="size-3 shrink-0 transition-transform group-aria-expanded:rotate-90" />
-                      <Folder className="size-3.5 shrink-0" />
-                      <span className="truncate">{group.name}</span>
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        {group.rows.length}
-                      </span>
-                    </Button>
-                  </CollapsibleTrigger>
+                  {renaming === group.id ? (
+                    <Input
+                      autoFocus
+                      ref={selectTitle}
+                      defaultValue={group.name}
+                      maxLength={100}
+                      aria-label="工作区名称"
+                      onBlur={() => rename(null)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === 'Escape') rename(null);
+                        if (event.key === 'Enter' && event.currentTarget.value.trim()) {
+                          startSpace('rename', group.id, event.currentTarget.value.trim());
+                          rename(null);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <ContextMenu>
+                      <ContextMenuTrigger asChild disabled={!group.id || blocked}>
+                        <CollapsibleTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="group min-w-0 flex-1 justify-start gap-1 px-1.5 text-xs text-muted-foreground aria-pressed:text-foreground"
+                            aria-pressed={
+                              (jobs[id] ? spaces.threads?.[jobs[id][1]] || '' : spaces.selected) ===
+                              group.id
+                            }
+                            title={group.folder || group.name}
+                          >
+                            <ChevronRight className="size-3 shrink-0 transition-transform group-aria-expanded:rotate-90" />
+                            <Folder className="size-3.5 shrink-0" />
+                            <span className="truncate">{group.name}</span>
+                            <span className="ml-auto text-xs text-muted-foreground">
+                              {group.rows.length}
+                            </span>
+                          </Button>
+                        </CollapsibleTrigger>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
+                        <ContextMenuItem onSelect={() => rename(group.id)}>重命名</ContextMenuItem>
+                        <ContextMenuItem
+                          variant="destructive"
+                          onSelect={() => startSpace('delete', group.id, group.name)}
+                        >
+                          删除工作区
+                        </ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon-xs"

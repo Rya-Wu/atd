@@ -18,6 +18,8 @@ pub(super) struct Run {
     pub scope: Scope,
     pub bot: Option<Bot>,
     pub team: Option<swarm::Team>,
+    #[serde(default)]
+    pub goal: Option<goal::Goal>,
     pub steps: usize,
     #[serde(default)]
     pub(super) work: work::Work,
@@ -40,6 +42,7 @@ impl Run {
             scope,
             bot,
             team,
+            goal: None,
             steps: 0,
             work: work::Work::default(),
             writes: Default::default(),
@@ -106,6 +109,9 @@ pub(super) fn resume(s: &Store, task: Id, op: Id, emit: &mut Sink<'_>) -> Result
         b.current(s)?
     }
     run.scope.policy(s)?;
+    if let Some(goal) = &mut run.goal {
+        goal.round = 0;
+    }
     run.steps = 0;
     run.reset_repetitions();
     run.calls.clear();
@@ -243,8 +249,20 @@ pub(super) fn drive(
                 let terminal = match run.review_delivery(op, &mut reply, can_edit, emit)? {
                     work::Delivery::Retry => continue,
                     work::Delivery::Complete => ("done", "", "completed"),
+                    work::Delivery::Unconfirmed(gap) if run.goal.is_some() => {
+                        return pause(s, task, op, &run, emit, gap);
+                    }
                     work::Delivery::Unconfirmed(gap) => ("stopped", gap, "incomplete"),
                 };
+                if terminal.0 == "done" && run.goal.is_some() {
+                    match goal::review(s, task, op, &mut run, &reply, emit)? {
+                        goal::Decision::Continue => continue,
+                        goal::Decision::Pause(reason) => {
+                            return pause(s, task, op, &run, emit, &reason);
+                        }
+                        goal::Decision::Done => {}
+                    }
+                }
                 let tx = s.write_tx()?;
                 s.write_record(task, &reply, op)?;
                 tx.execute("DELETE FROM runs WHERE task=?", [task.get()])

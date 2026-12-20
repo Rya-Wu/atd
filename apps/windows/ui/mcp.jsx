@@ -1,7 +1,7 @@
 import { Question } from './question';
 import { query } from './bridge';
 import { useState, useEffect } from 'react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Input } from '@atd/ui/components/input';
 import { Switch } from '@atd/ui/components/switch';
 import { Plug, Plus, RotateCw, ChevronDown } from 'lucide-react';

@@ -1,5 +1,5 @@
 import { CheckCircle2, Circle, CircleDot, Send } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Input } from '@atd/ui/components/input';
 import { Progress } from '@atd/ui/components/progress';
 import { ScrollArea } from '@atd/ui/components/scroll-area';

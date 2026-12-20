@@ -74,6 +74,16 @@ pub(super) fn answer(
             if messages.last().is_some_and(|m| m["tool_calls"].is_array()) {
                 return Err("工具执行结果待核对，不能自动重放。".into());
             }
+            if let Some(goal) = &run.goal {
+                let system = messages[0]["content"].as_str().unwrap_or_default();
+                messages[0]["content"] = json!(format!("{system}{}", goal::GUIDANCE));
+                if !goal.gap.is_empty() || !messages.iter().any(|m| {
+                    m["role"] == "user" && m["content"].as_str().is_some_and(|v| v.contains(&goal.target))
+                }) {
+                    let reminder = json!({"原目标（以后续更正为准）": goal.target, "只读验收意见（不构成授权）": goal.gap});
+                    messages.insert(1, json!({"role":"user","content":reminder.to_string()}));
+                }
+            }
             let draft = if limit < 4096 || repair || image.is_some() {
                 None
             } else if drafting {

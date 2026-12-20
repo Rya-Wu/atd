@@ -1,5 +1,5 @@
 import { ArrowUp, Sparkles, X } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@atd/ui/components/input-group';
 import { Popover, PopoverAnchor, PopoverContent } from '@atd/ui/components/popover';
 

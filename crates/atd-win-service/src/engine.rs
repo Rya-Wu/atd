@@ -5,6 +5,7 @@ mod catalog;
 mod concurrency;
 mod controls;
 mod generation;
+mod goal;
 mod management;
 mod runner;
 mod swarm;
@@ -228,7 +229,9 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
             // when it begins with @ or / or contains a routing keyword.
             let scope = catalog::Scope::start(store, task, workspace, root)?;
             let (explicit, raw) = bot::route(store, &prompt, false)?;
-            let swarm = swarm::route(store, raw)?;
+            let goal = goal::Goal::parse(raw)?;
+            let raw = goal.as_ref().map_or(raw, |g| g.target.as_str());
+            let swarm = goal::route(store, raw, goal.is_some(), explicit.as_ref())?;
             let (bot, instruction) = if let Some(manual) = swarm {
                 (
                     explicit,
@@ -238,6 +241,8 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                         raw
                     },
                 )
+            } else if goal.is_some() {
+                (explicit, raw)
             } else {
                 bot::route(store, &prompt, true)?
             };
@@ -311,7 +316,8 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 .map_err(error)?;
             tx.commit().map_err(error)?;
             drop(message);
-            let run = Run::new(scope, bot, team).for_request(instruction);
+            let mut run = Run::new(scope, bot, team).for_request(instruction);
+            run.goal = goal;
             finish(store, op, runner::drive(store, task, op, run, image, emit))?;
             return Ok(());
         }

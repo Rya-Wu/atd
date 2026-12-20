@@ -110,6 +110,15 @@ pub(super) fn space(
                     .map_err(|_| "找不到工作区")?;
             match operation {
                 "select" => set(s, "space", id)?,
+                "delete" => {
+                    s.db.execute("UPDATE task_spaces SET space='' WHERE space=?", [id])
+                        .map_err(error)?;
+                    s.db.execute("DELETE FROM spaces WHERE id=?", [id])
+                        .map_err(error)?;
+                    if preference(s, "space")?.as_deref() == Some(id) {
+                        set(s, "space", "")?;
+                    }
+                }
                 "rename" => {
                     s.db.execute("UPDATE spaces SET name=? WHERE id=?", [label(value)?, id])
                         .map_err(error)?;

@@ -20,6 +20,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
 } from 'react';
+import { TooltipProvider } from '@atd/ui/components/tooltip';
 import { createRoot } from 'react-dom/client';
 import { DocumentPane } from './document';
 import { Panels, Sidebar } from './panels';
@@ -185,6 +186,17 @@ export function App() {
       : '';
   function startSpace(operation, id = '', value = '') {
     if (blocked) return;
+    if (operation === 'rename') return spaceAction(operation, id, value);
+    if (operation === 'delete') {
+      return ask({
+        title: '删除工作区「' + value + '」？',
+        text: '对话将移入普通对话，归档状态不变。本机文件和目录会保留。',
+        action: '删除',
+        answer: (ok) => {
+          if (ok) spaceAction(operation, id);
+        },
+      });
+    }
     if (operation === 'add' && !value) return pick('recent');
     request('space', operation, { id, value }, () => {
       setDrawer(false);
@@ -825,6 +837,7 @@ export function App() {
       return show('Skills');
     }
     if (command === '/') return input.current?.focus();
+    if (command === '/goal') return notice('请在 /goal 后输入目标和验收条件');
     if (command === '/swarm') return notice('请在 /swarm 后输入任务');
     if (!profile?.model) return show('模型设置');
     if (bot.model?.trim() && bot.model.trim() !== profile.model) return switchBot(bot);
@@ -1403,7 +1416,15 @@ export function App() {
         }
         setLines((a) =>
           a.at(-1)?.streaming
-            ? [...a.slice(0, -1), { ...a.at(-1), streaming: false, stopped: v.stopped }]
+            ? [
+                ...a.slice(0, -1),
+                {
+                  ...a.at(-1),
+                  finishedAt: Date.now() / 1000,
+                  streaming: false,
+                  stopped: v.stopped,
+                },
+              ]
             : a,
         );
         if (!req?.ok || v.error || v.stopped) {
@@ -1967,4 +1988,8 @@ export function App() {
     </PreviewContext.Provider>
   );
 }
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <TooltipProvider delayDuration={380}>
+    <App />
+  </TooltipProvider>,
+);

@@ -12,7 +12,7 @@ import {
   useIsCodeFenceIncomplete,
   defaultUrlTransform,
 } from 'streamdown';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { cn } from '@atd/ui/lib/utils';
 
@@ -99,12 +99,17 @@ function CodeFence({ children, className }) {
             {folded ? '换行格式化' : '折叠为一行'}
           </Button>
         )}
-        <Button asChild variant="ghost" size="icon-xs">
+        <Button
+          asChild
+          variant="ghost"
+          size="icon-xs"
+          title={folded && folded.copy !== source ? '复制单行 JSON' : '复制代码'}
+        >
           <CodeBlockCopyButton
             key={folded ? 'folded' : 'expanded'}
             code={folded?.copy ?? source}
             disabled={incomplete || !source}
-            title={folded && folded.copy !== source ? '复制单行 JSON' : '复制代码'}
+            aria-label={folded && folded.copy !== source ? '复制单行 JSON' : '复制代码'}
             onCopy={() => {
               setFailed(false);
               post('clipboardUsed');

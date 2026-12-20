@@ -16,7 +16,7 @@ import { QuickResult } from './quick-result';
 import { Reference } from './reference';
 import { pasteReference } from './reference-text';
 import { Badge } from '@atd/ui/components/badge';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { InputGroup, InputGroupTextarea, InputGroupAddon } from '@atd/ui/components/input-group';
 import { BotAvatar } from './bot-avatar';
 import { ChatImage } from './chat-image';

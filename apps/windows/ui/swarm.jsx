@@ -3,7 +3,7 @@ import { Activity } from './activity';
 import { WorkerTasks } from './swarm-tasks';
 import { RichText } from './markdown';
 import { useState } from 'react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import {
   Workflow,
   Network,

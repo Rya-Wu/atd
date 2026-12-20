@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Clipboard, ChevronDown, ChevronUp, X } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { ChatImage } from './chat-image';
 
 export function LauncherPreview({

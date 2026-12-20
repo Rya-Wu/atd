@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Kbd } from '@atd/ui/components/kbd';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { recommend } from './quick-actions';

@@ -1,7 +1,14 @@
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuCheckboxItem,
+} from '@atd/ui/components/dropdown-menu';
+import { ChevronDown } from 'lucide-react';
 import { BotAvatar, AvatarField } from './bot-avatar';
 import { useState } from 'react';
 import { Question } from './question';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Input } from '@atd/ui/components/input';
 import { Textarea } from '@atd/ui/components/textarea';
 import { Switch } from '@atd/ui/components/switch';
@@ -289,13 +296,40 @@ export function BotSettings({
             />
           </label>
         </div>
-        <AccessList
-          title="输入与工具权限"
-          items={Object.keys(permissions)}
-          chosen={draft.caps}
-          label={(id) => permissions[id]}
-          change={(v) => change('caps', v)}
-        />
+        <div className="grid min-w-0 gap-2">
+          <h4 className="text-sm font-medium">输入与工具权限</h4>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                className="min-w-0 justify-between"
+                aria-label="输入与工具权限"
+              >
+                <span className="truncate">
+                  {draft.caps.map((k) => permissions[k]).join('、') || '选择权限'}
+                </span>
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {Object.entries(permissions).map(([key, name]) => (
+                <DropdownMenuCheckboxItem
+                  key={key}
+                  checked={draft.caps.includes(key)}
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={(checked) =>
+                    change(
+                      'caps',
+                      checked ? [...draft.caps, key] : draft.caps.filter((k) => k !== key),
+                    )
+                  }
+                >
+                  {name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
         <AccessList
           title="可用 Agent SKILL"
           items={skills}

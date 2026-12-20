@@ -198,15 +198,16 @@ export const Activity = memo(function Activity({ steps, bots }) {
   );
 });
 
-function failed(step) {
-  return step.state === 'error' || step.state === 'partial' || step.steps?.some(failed);
+function duration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  return seconds >= 3600
+    ? Math.floor(minutes / 60) + '小时' + (minutes % 60) + '分钟'
+    : minutes + '分钟' + (seconds % 60) + '秒';
 }
 
-export function TurnActivity({ steps, bots, status }) {
+export function TurnActivity({ steps, bots, status, seconds }) {
   const [open, setOpen] = useState(Boolean(status));
   const calls = steps.filter((step) => step.name !== 'summary');
-  const errors = calls.filter(failed).length;
-  const incomplete = calls.filter((step) => !failed(step) && step.state !== 'done').length;
   return (
     <details
       open={open}
@@ -216,9 +217,7 @@ export function TurnActivity({ steps, bots, status }) {
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight className="size-3.5 group-open/turn:rotate-90" />
         {status || (calls.length ? '使用了 ' + calls.length + ' 次工具' : '思考过程')}
-        {!!errors && <span className="text-destructive">· {errors} 次失败</span>}
-        {!status && !!incomplete && <span>· {incomplete} 次未完成</span>}
-        {!status && !!calls.length && !errors && !incomplete && ' · 全部完成'}
+        {!status && !!calls.length && seconds != null && '，用时' + duration(seconds)}
       </summary>
       {open && <Activity steps={steps} bots={bots} />}
     </details>

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { captureActions } from './quick-actions';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@atd/ui/components/popover';
 import {
   Command,

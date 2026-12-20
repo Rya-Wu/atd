@@ -5,7 +5,7 @@ import { Button } from '@atd/ui/components/button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Blocks, ChevronDown, FileArchive, Upload } from 'lucide-react';
 
-const reserved = ['new', 'compact', 'skills', 'swarm', 'ocr', 'translate'];
+const reserved = ['new', 'compact', 'skills', 'swarm', 'goal', 'ocr', 'translate'];
 function parseSkill(document) {
   const raw = document.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
   const header = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n([\s\S]*)$/.exec(raw);

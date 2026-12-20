@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Contrast, Minus, PanelLeft, Square, Maximize2, Minimize2, X } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@atd/ui/components/popover';
 import { Slider } from '@atd/ui/components/slider';
 import { Separator } from '@atd/ui/components/separator';

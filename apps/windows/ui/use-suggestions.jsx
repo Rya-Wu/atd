@@ -5,7 +5,7 @@ import { Command, CommandList, CommandItem, CommandShortcut } from '@atd/ui/comp
 import {
   Archive,
   CornerDownLeft,
-  FolderKanban,
+  Target,
   ScanText,
   Sparkles,
   SquarePen,
@@ -22,24 +22,25 @@ function commands({
   compact,
   post,
   go,
-  show,
 }) {
   return [
+    ['goal', '长任务目标', Target, () => edit('/goal ')],
     ['swarm', '蜂群协作', Workflow, () => edit('/swarm ')],
     ...bots
       .filter((b) => b.id || bot.id)
       .map((b) => ['@' + b.name, 'Bot', null, () => switchBot(b), b]),
     ...(bot.id
       ? []
-      : userCommands.map((name) => [name, '快捷指令', Sparkles, () => edit('/' + name + ' ')])),
+      : userCommands
+          .filter((name) => name !== 'goal')
+          .map((name) => [name, '快捷指令', Sparkles, () => edit('/' + name + ' ')])),
     ...skills
-      .filter((s) => !bot.id || bot.skills.includes(s))
+      .filter((s) => s !== 'goal' && (!bot.id || bot.skills.includes(s)))
       .map((s) => [s, 'SKILL', Sparkles, () => edit('/' + s + ' ')]),
     ['ocr', '截图识字', ScanText, () => post('capture', '', { mode: 2 })],
     ...captureActions,
     ['new', '新对话', SquarePen, () => go(-1)],
     ...(task ? [['compact', '压缩对话', Archive, compact]] : []),
-    ['skills', '管理 SKILL', FolderKanban, () => show('Skills')],
   ];
 }
 
@@ -57,7 +58,10 @@ export function useSuggestions(props) {
       ([name, , Icon]) =>
         Icon &&
         draft.startsWith('/' + name + ' ') &&
-        (name === 'swarm' || props.skills.includes(name) || props.userCommands?.includes(name)),
+        (name === 'goal' ||
+          name === 'swarm' ||
+          props.skills.includes(name) ||
+          props.userCommands?.includes(name)),
     );
   const prefix = selected ? '/' + selected[0] + ' ' : '';
   const filter = active ? draft.slice(1).toLocaleLowerCase() : '';
@@ -135,7 +139,7 @@ export function useSuggestions(props) {
   return {
     navigate,
     token: selected && {
-      title: selected[0] === 'swarm' ? selected[1] : selected[0],
+      title: ['swarm', 'goal'].includes(selected[0]) ? selected[1] : selected[0],
       Icon: selected[2],
     },
     value: draft.slice(prefix.length),

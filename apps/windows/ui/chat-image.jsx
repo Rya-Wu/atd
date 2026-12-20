@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import { PreviewContext } from './preview-files';
 
 import { Check, Copy, Expand, ImageOff, Maximize, Minimize, X } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import {
   Dialog,
   DialogClose,

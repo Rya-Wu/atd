@@ -35,7 +35,9 @@ pub(super) fn process(
         "image" if generator => {
             "描述参考图的构图、主体、色彩和风格，结合材料生成绘图说明供图像模型使用。"
         }
-        "image" => "根据材料直接生成一张图片并以内嵌图片返回，不要输出提示词或说明。",
+        "image" => {
+            "根据材料直接生成一张图片，使用原生图片输出，不要把 Base64 写入正文，不要输出提示词或说明。"
+        }
         _ => return Err("未知快捷操作".into()),
     };
     if image.is_none() && material.trim().is_empty() {
@@ -69,6 +71,14 @@ pub(super) fn process(
             "compact_required" | "context_length_exceeded" => {
                 "材料超出模型窗口，请缩短后重试。".to_owned()
             }
+            gateway::OUTPUT_LIMIT | gateway::PARTIAL_TEXT if operation == "image" => {
+                if generator {
+                    "参考图分析达到输出上限，请精简材料或改用纯文字生图。".into()
+                } else {
+                    "对话模型输出已截断，未收到完整图片。请在模型设置中填写支持 /images/generations 的生图模型 ID，避免用聊天文本传输图片。".into()
+                }
+            }
+            gateway::OUTPUT_LIMIT => "快捷处理达到模型输出上限，请缩短材料后重试。".into(),
             gateway::PARTIAL_TEXT => "结果超出模型输出上限，请分段处理。".to_owned(),
             _ => e,
         })?;

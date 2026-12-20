@@ -218,7 +218,7 @@ pub(super) fn execute(
         ("command", "save") => {
             if matches!(
                 name.as_str(),
-                "new" | "compact" | "skills" | "swarm" | "ocr" | "translate"
+                "new" | "compact" | "skills" | "swarm" | "goal" | "ocr" | "translate"
             ) {
                 return Err("此名称由内置指令使用".into());
             }

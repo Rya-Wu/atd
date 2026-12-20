@@ -4,7 +4,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@atd/ui/components/collapsible';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 
 import { ChatLink, LinkedText } from './preview-links';

@@ -11,7 +11,7 @@ import {
   FileText,
   Monitor,
 } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Input } from '@atd/ui/components/input';
 import {
   Dialog,

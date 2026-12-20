@@ -173,3 +173,10 @@ footer:not([data-launcher]) [data-slot='input-group']:has(textarea:focus) {
 .chat-image-fit {
   max-height: calc(100dvh - 7rem);
 }
+
+[data-slot='tooltip-content'] {
+  @apply rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs font-medium leading-4 text-popover-foreground shadow-md;
+}
+[data-slot='tooltip-content'] > span:last-child > span.bg-foreground {
+  @apply border-b border-r border-border bg-popover;
+}

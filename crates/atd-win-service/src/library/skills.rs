@@ -30,7 +30,7 @@ impl Upload {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
             || matches!(
                 name.as_str(),
-                "new" | "skills" | "compact" | "swarm" | "ocr" | "translate"
+                "new" | "skills" | "compact" | "swarm" | "goal" | "ocr" | "translate"
             )
         {
             return Err("请检查 SKILL.md 名称，不能与内置指令同名".into());

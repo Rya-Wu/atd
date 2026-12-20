@@ -3,7 +3,7 @@ import { ArrowLeft, Check } from 'lucide-react';
 import { useState } from 'react';
 import { Question } from './question';
 import { Connections, Capabilities, ContextLimit } from './gateway-controls';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Input } from '@atd/ui/components/input';
 import { Spinner } from '@atd/ui/components/spinner';
@@ -288,7 +288,8 @@ export function Gateway({ data, configure, busy, request, fieldClass }) {
                   placeholder="留空时使用当前对话模型"
                 />
                 <small className="text-xs text-muted-foreground">
-                  快速生图使用同一网关的 /images/generations，需支持返回内嵌图片。
+                  填写后使用同一网关的 /images/generations。留空时 GPT Image 和 DALL·E
+                  直接生图，其他模型需能在对话中返回内嵌图片。
                 </small>
               </label>
               <ContextLimit

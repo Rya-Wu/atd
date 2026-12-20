@@ -1,6 +1,6 @@
 import { FilePicker } from './preview-pane';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Textarea } from '@atd/ui/components/textarea';
 import {
   Tooltip,

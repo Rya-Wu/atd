@@ -14,7 +14,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@atd/ui/components/popover';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { query } from './bridge';

@@ -140,7 +140,16 @@ impl Reply {
         if !self.done {
             return Err("Incomplete gateway response".into());
         }
-        if self.truncated {
+        // A gateway may truncate the caption after returning an entire image.
+        // Never accept a truncated tool proposal, even alongside an image.
+        let image_only = tools.is_empty()
+            && self.calls.is_empty()
+            && self
+                .images
+                .urls
+                .iter()
+                .any(|url| url.starts_with("data:image/"));
+        if self.truncated && !image_only {
             if self.calls.is_empty() && self.images.urls.is_empty() && !self.text.trim().is_empty()
             {
                 return Err(super::PARTIAL_TEXT.into());

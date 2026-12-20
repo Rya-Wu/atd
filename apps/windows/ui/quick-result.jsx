@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button } from '@atd/ui/components/button';
+import { Button } from './hint-button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Spinner } from '@atd/ui/components/spinner';
 import { Check, Copy, X } from 'lucide-react';
