@@ -1,0 +1,153 @@
+/* This entry belongs only to the Windows WebView. Keep Rhea controls and geometry. */
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #111317;
+  --muted-foreground: #5a606b;
+  --primary: #17191e;
+  --primary-foreground: var(--background);
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --muted: #f2f3f5;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--primary);
+  --accent: #ebedf0;
+  --accent-foreground: var(--foreground);
+  --border: rgb(15 23 42 / 10%);
+  --input: rgb(15 23 42 / 8%);
+  --ring: #2b5fd9;
+  --status-green: #16794b;
+  --destructive: #b42336;
+  --status-red: var(--destructive);
+  --status-amber: #875000;
+  --status-blue: #214ead;
+
+  --sidebar: #f6f7f8;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+  --sidebar-border: var(--border);
+
+  --ata-surface-panel: var(--background);
+  --ata-surface-raised-wash: var(--muted);
+  --ata-surface-ghost-hover: rgb(15 23 42 / 5%);
+  --ata-material-selected: var(--accent);
+  --ata-glass-control-wash: var(--muted);
+  --ata-glass-blur: 0px;
+  --ata-text-secondary: var(--muted-foreground);
+  --ata-border-subtle: var(--border);
+  --ata-text-selection: #cfe3ff;
+  --ata-code-surface: var(--muted);
+}
+
+/* Keep message and composer sizes tied to their pane, including split view. */
+@theme {
+  --text-compact: 0.8125rem;
+  --text-compact--line-height: 1.375rem;
+  --text-reading: 0.9375rem;
+  --text-reading--line-height: 1.5rem;
+}
+
+/* The Win32 host composites the entire window, including portaled controls. */
+[data-window] {
+  background-color: var(--background);
+}
+
+.atd-panel-overlay[data-slot='dialog-overlay'] {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+::selection {
+  background-color: var(--ata-text-selection);
+  color: var(--foreground);
+  -webkit-text-fill-color: var(--foreground);
+  text-shadow: none;
+}
+
+[data-slot='tabs-list'][data-variant='default'] {
+  --ata-material-selected: var(--background);
+}
+
+[data-slot='tabs-list'][data-variant='default'] [aria-selected='true'] {
+  box-shadow: 0 1px 3px var(--border);
+}
+
+[data-slot='command-item'][data-checked='true'] > svg:last-child {
+  color: var(--ring);
+}
+
+aside .conversation-row:has(button[aria-current='page']) {
+  background-color: var(--sidebar-accent);
+}
+aside button[aria-current='page'] {
+  position: relative;
+  font-weight: 500;
+}
+
+aside button[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 0.875rem;
+  border-radius: 999px;
+  background: var(--sidebar-ring);
+}
+
+/* Keep the launcher borderless and leave keyboard focus on its individual actions. */
+footer:not([data-launcher]) [data-slot='input-group']:has(textarea:focus) {
+  border-color: color-mix(in srgb, var(--ring) 76%, white);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 9%, transparent);
+}
+
+[data-revision] del {
+  color: #952f3a;
+  background-color: #ffecef;
+}
+
+[data-revision] ins {
+  color: #164e38;
+  background-color: #e4f5eb;
+  text-decoration: underline;
+  text-decoration-color: var(--status-green);
+  text-underline-offset: 0.18em;
+}
+
+@media (forced-colors: active) {
+  [data-window] {
+    background: Canvas;
+  }
+  aside button[aria-current='page'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  footer:not([data-launcher]) [data-slot='input-group']:has(textarea:focus) {
+    border-color: Highlight;
+  }
+}
+
+.launcher-model {
+  width: var(--radix-popover-trigger-width);
+}
+.add-options [cmdk-group]:not([hidden]) ~ [cmdk-group]:not([hidden]) {
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+.slash-list {
+  max-height: min(14rem, var(--slash-height, 14rem));
+}
+
+/* Leave room for the dialog margins, toolbar and insets even in compact windows. */
+.chat-image-fit {
+  max-height: calc(100dvh - 7rem);
+}

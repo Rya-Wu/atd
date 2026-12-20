@@ -1,0 +1,311 @@
+import { useMemo, useState } from 'react';
+import {
+  ChevronRight,
+  FolderPlus,
+  Folder,
+  Plus,
+  Archive,
+  ArchiveRestore,
+  Bot,
+  Clock3,
+  Ellipsis,
+  Pencil,
+  Search,
+  Settings2,
+  SquarePen,
+} from 'lucide-react';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@atd/ui/components/collapsible';
+import { Button } from '@atd/ui/components/button';
+import { Input } from '@atd/ui/components/input';
+import { ScrollArea } from '@atd/ui/components/scroll-area';
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+} from '@atd/ui/components/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@atd/ui/components/dropdown-menu';
+import logo from '../assets/icon-128.png';
+
+function selectTitle(node) {
+  node?.focus();
+  node?.select();
+}
+function HistoryRow({ status, title, selected, archived, blocked, canBrowse, select, action }) {
+  const [editing, edit] = useState(false);
+  function commands(Item) {
+    const Icon = archived ? ArchiveRestore : Archive;
+    return (
+      <>
+        <Item disabled={blocked} onSelect={() => edit(true)}>
+          <Pencil />
+          重命名
+        </Item>
+        <Item disabled={blocked} onSelect={() => action(archived ? 'restore' : 'archive')}>
+          <Icon />
+          {archived ? '恢复对话' : '归档'}
+        </Item>
+      </>
+    );
+  }
+  if (editing)
+    return (
+      <Input
+        ref={selectTitle}
+        aria-label="新标题"
+        className="text-sm"
+        defaultValue={title}
+        maxLength={80}
+        onBlur={(e) => {
+          edit(false);
+          const next = e.currentTarget.value.trim();
+          if (!blocked && next && next !== title) action('rename', next);
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Escape' || e.key === 'Enter') {
+            e.preventDefault();
+            if (e.key === 'Escape') e.currentTarget.value = title;
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    );
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild disabled={blocked}>
+        <div className="conversation-row group flex min-w-0 items-center gap-1 rounded-xl pr-1 focus-within:bg-sidebar-accent hover:bg-sidebar-accent has-aria-current:bg-sidebar-accent">
+          <button
+            className="min-w-0 flex-1 truncate py-2 pl-3 text-left text-sm disabled:opacity-50"
+            aria-current={selected ? 'page' : undefined}
+            disabled={blocked && !canBrowse}
+            title={title}
+            onClick={select}
+          >
+            {title}
+          </button>
+          {status && <output className="shrink-0 text-xs text-muted-foreground">{status}</output>}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={'更多 · ' + title}
+                disabled={blocked}
+                className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>{commands(DropdownMenuItem)}</DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>{commands(ContextMenuItem)}</ContextMenuContent>
+    </ContextMenu>
+  );
+}
+export function Sidebar({
+  spaces,
+  collapsed,
+  collapse,
+  startSpace,
+  jobs,
+  archivedJobs = [],
+  historyAction,
+  canBrowse,
+  turnStates,
+  id,
+  go,
+  blocked,
+  show,
+}) {
+  const [search, filter] = useState('');
+  const [archived, archive] = useState(false);
+  const groups = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    const bySpace = new Map();
+    (archived ? archivedJobs : jobs).forEach(([title, key], index) => {
+      if (query && !title.toLocaleLowerCase().includes(query)) return;
+      const space = spaces.threads?.[key] || '';
+      if (!bySpace.has(space)) bySpace.set(space, []);
+      bySpace.get(space).push({ title, key, index });
+    });
+    return [...spaces.items, { id: '', name: '普通对话' }]
+      .map((space) => ({ ...space, rows: bySpace.get(space.id) || [] }))
+      .filter((space) => space.rows.length || (!archived && !query));
+  }, [archived, archivedJobs, jobs, search, spaces]);
+  const Toggle = archived ? ArchiveRestore : Archive;
+  const toggleLabel = archived ? '返回最近对话' : '查看已归档';
+  return (
+    <aside className="flex h-full min-h-0 w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
+      <div className="flex items-center gap-2 px-4 py-3 text-sm font-semibold">
+        <img alt="" src={logo} className="size-6" />
+        Atd
+      </div>
+      <ScrollArea className="flex-1" barInset="flush" gutter="none">
+        <nav aria-label="工作台" className="grid min-w-0 gap-0.5 px-2 py-1">
+          <Button
+            variant="ghost"
+            className="justify-start gap-2"
+            disabled={blocked && !canBrowse}
+            onClick={() => go(-1)}
+          >
+            <SquarePen />
+            新对话
+          </Button>
+          {[
+            [Bot, 'Bot'],
+            [Clock3, '自动化'],
+          ].map(([Icon, title]) => (
+            <Button
+              key={title}
+              className="justify-start gap-2"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => show(title)}
+            >
+              <Icon />
+              {title}
+            </Button>
+          ))}
+        </nav>
+        <div className="sticky top-0 z-10 grid gap-1.5 bg-sidebar px-3 pt-3 pb-2">
+          <div className="flex items-center justify-between pl-1.5 text-xs font-medium text-muted-foreground">
+            <span className="mr-auto">{archived ? '已归档' : '最近对话'}</span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="新增工作区"
+              aria-label="新增工作区"
+              disabled={blocked}
+              onClick={() => startSpace('add')}
+            >
+              <FolderPlus />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title={toggleLabel}
+              aria-label={toggleLabel}
+              onClick={() => {
+                archive(!archived);
+                filter('');
+              }}
+            >
+              <Toggle />
+            </Button>
+          </div>
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+            <Input
+              id="atd-search"
+              aria-label="搜索对话"
+              placeholder={archived ? '搜索已归档…' : '搜索最近对话…'}
+              className="pl-8 text-xs"
+              value={search}
+              onChange={(e) => {
+                filter(e.target.value);
+                if (e.target.value) collapse({});
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.preventDefault();
+                  filter('');
+                }
+              }}
+            />
+          </div>
+        </div>
+        <div className="grid min-w-0 gap-1 px-2 pb-2">
+          {groups.map((group) => (
+            <Collapsible
+              key={group.id}
+              className="grid min-w-0 gap-0.5"
+              open={!spaces.items.length || !collapsed[group.id]}
+              onOpenChange={(open) => collapse((prev) => ({ ...prev, [group.id]: !open }))}
+            >
+              {spaces.items.length > 0 && (
+                <div className="group/project flex min-w-0 items-center gap-0.5">
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="group min-w-0 flex-1 justify-start gap-1 px-1.5 text-xs text-muted-foreground aria-pressed:text-foreground"
+                      aria-pressed={
+                        (jobs[id] ? spaces.threads?.[jobs[id][1]] || '' : spaces.selected) ===
+                        group.id
+                      }
+                      title={group.folder || group.name}
+                    >
+                      <ChevronRight className="size-3 shrink-0 transition-transform group-aria-expanded:rotate-90" />
+                      <Folder className="size-3.5 shrink-0" />
+                      <span className="truncate">{group.name}</span>
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        {group.rows.length}
+                      </span>
+                    </Button>
+                  </CollapsibleTrigger>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={blocked}
+                    title={group.name + ' · 新建对话'}
+                    aria-label={group.name + ' · 新建对话'}
+                    onClick={() => {
+                      archive(false);
+                      filter('');
+                      collapse((prev) => ({ ...prev, [group.id]: false }));
+                      startSpace('select', group.id);
+                    }}
+                  >
+                    <Plus />
+                  </Button>
+                </div>
+              )}
+              <CollapsibleContent
+                className={
+                  spaces.items.length ? 'grid min-w-0 gap-0.5 pl-3' : 'grid min-w-0 gap-0.5'
+                }
+              >
+                {group.rows.map(({ title, key, index }) => (
+                  <HistoryRow
+                    key={key}
+                    title={title}
+                    archived={archived}
+                    canBrowse={canBrowse}
+                    status={turnStates[key]}
+                    blocked={blocked}
+                    selected={!archived && id === index}
+                    select={() => (archived ? go('archive', index) : go(index))}
+                    action={(op, value) => historyAction(op, key, value)}
+                  />
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          ))}
+          {!groups.some((group) => group.rows.length) && (
+            <p className="p-2 text-xs text-muted-foreground">
+              {search ? '没有匹配的对话' : archived ? '暂无归档对话' : '暂无最近对话'}
+            </p>
+          )}
+        </div>
+      </ScrollArea>
+      <div className="border-t border-sidebar-border p-2">
+        <Button variant="ghost" className="w-full justify-start gap-2" onClick={() => show('设置')}>
+          <Settings2 />
+          设置
+        </Button>
+      </div>
+    </aside>
+  );
+}

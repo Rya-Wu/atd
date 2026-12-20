@@ -1,0 +1,97 @@
+use super::*;
+use std::fs::{File, OpenOptions};
+
+fn lock_file(path: PathBuf) -> Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .map_err(error)
+}
+
+// Each request has its own service process. Keep maintenance and gateway changes
+// exclusive, but serialize model turns only against the same conversation.
+pub(super) fn acquire(
+    dir: &Path,
+    task: Id,
+    action: &Action,
+) -> Result<((File, Option<File>), Store)> {
+    let gate = lock_file(dir.join("active.lock"))?;
+    let shared = matches!(
+        action,
+        Action::Chat { .. }
+            | Action::Open { .. }
+            | Action::Continue { .. }
+            | Action::Decide { .. }
+            | Action::Compact { .. }
+            | Action::Quick { .. }
+    );
+    // A reviewed gateway change uses the same exclusive gate as Settings.
+    // Decide resolves a persisted approval, never a tool name supplied by the UI.
+    let management = if let Action::Decide {
+        approval_id,
+        decision: Decision::Once,
+        ..
+    } = action
+    {
+        let raw: String = Store::reader(dir)?
+            .db
+            .query_row(
+                "SELECT data FROM approvals WHERE id=?",
+                [approval_id.get()],
+                |row| row.get(0),
+            )
+            .map_err(error)?;
+        let pending: Pending = serde_json::from_str(&raw).map_err(error)?;
+        let (name, args) = arguments(&pending.call)?;
+        name == "atd_settings" && args["area"] == "model" && args["action"] != "list"
+    } else {
+        false
+    };
+    if shared && !management {
+        gate.try_lock_shared()
+            .map_err(|_| "正在更新应用设置，请稍后重试")?;
+    } else {
+        gate.try_lock()
+            .map_err(|_| "请等待运行中的会话结束后再修改设置")?;
+    }
+    let store = Store::open(dir)?;
+    let conversation = if shared {
+        // A decision envelope carries a fresh request id. Resolve the actual
+        // conversation from the persisted approval before claiming its lock.
+        let id = match action {
+            Action::Decide { approval_id, .. } => store
+                .db
+                .query_row(
+                    "SELECT task FROM approvals WHERE id=?",
+                    [approval_id.get()],
+                    |row| row.get::<_, u64>(0),
+                )
+                .map_err(error)?,
+            Action::Open { task } => task.get(),
+            _ => task.get(),
+        };
+        let lock = lock_file(dir.join(format!("conversation-{id}.lock")))?;
+        lock.try_lock().map_err(|_| "此会话正在运行")?;
+        store
+            .db
+            .execute(
+                "UPDATE ops SET status='interrupted' WHERE task=? AND status='active'",
+                [id],
+            )
+            .map_err(error)?;
+        Some(lock)
+    } else {
+        store
+            .db
+            .execute(
+                "UPDATE ops SET status='interrupted' WHERE status='active'",
+                [],
+            )
+            .map_err(error)?;
+        None
+    };
+    Ok(((gate, conversation), store))
+}

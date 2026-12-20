@@ -1,0 +1,39 @@
+[package]
+name = "atd-win-service"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+atd-win-contracts = { path = "../atd-win-contracts" }
+base64 = "0.22.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_System_Com",
+  "Win32_Networking_WinHttp",
+  "Win32_Security_Credentials",
+  "Win32_System_Threading",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Pipes",
+  "Win32_System_IO",
+  "Win32_System_SystemInformation",
+  "Win32_System_Registry",
+  "Win32_System_JobObjects",
+  "Win32_Security",
+] }
+lopdf = { version = "0.48", default-features = false }
+quick-xml = "0.42"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+calamine = { version = "0.40", default-features = false }
+tempfile = "3.27"
+sha2 = "0.10"
+regex-automata = { version = "0.4.19", default-features = false, features = ["std", "meta", "perf", "hybrid", "unicode"] }

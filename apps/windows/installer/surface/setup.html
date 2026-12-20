@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+  /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Atd · 安装程序</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px/1.55 "Segoe UI Variable",
+        "Microsoft YaHei UI",
+        "PingFang SC",
+        sans-serif;
+      color: var(--foreground, #262833);
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: 0;
+      background: none;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border-radius: 12px;
+      padding: 7px 12px;
+      font-weight: 500;
+      transition: background 0.15s;
+    }
+    button:hover {
+      background: var(--hover, #17191e0c);
+    }
+    button:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid #4776fa77;
+      outline-offset: 1px;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.35;
+    }
+    main {
+      width: min(652px, 100%);
+      margin: 0 auto 15px;
+      border-radius: 22px;
+      background: #fff;
+      color: #15171c;
+      position: relative;
+      overflow: hidden;
+      box-shadow:
+        0 0 0 1px #737e9725,
+        0 6px 14px -6px #10172736;
+      isolation: isolate;
+    }
+    header,
+    footer,
+    .row,
+    .label,
+    .group {
+      display: flex;
+      align-items: center;
+    }
+    header {
+      height: 44px;
+      padding: 0 10px 0 22px;
+      gap: 8px;
+      color: #393f4b;
+      font:
+        600 13px "Segoe UI",
+        sans-serif;
+    }
+    header img {
+      width: 22px;
+      border-radius: 6px;
+    }
+    header button {
+      width: 34px;
+      height: 30px;
+      padding: 0;
+      border-radius: 9px;
+    }
+    header button:last-child:hover {
+      color: white;
+      background: #c22c3c;
+    }
+    svg {
+      flex: none;
+    }
+    header b {
+      margin-right: auto;
+      font-weight: 600;
+    }
+    #sky {
+      position: absolute;
+      inset: 0 0 auto;
+      height: 240px;
+      z-index: -1;
+      background:
+        radial-gradient(
+          ellipse at 86% 33%,
+          #c0d7ff 0%,
+          #e1ecff 30%,
+          transparent 69%
+        ),
+        linear-gradient(#f3f7ff, #fff);
+      mask-image: linear-gradient(#000 76%, transparent);
+    }
+    #lines {
+      width: 100%;
+      height: 100%;
+    }
+    #logo {
+      position: absolute;
+      right: 12.7%;
+      top: 74px;
+      width: 104px;
+      aspect-ratio: 1;
+      background: linear-gradient(150deg, #fff, #e8eefc);
+      border-radius: 26%;
+      box-shadow:
+        inset 0 1px 2px white,
+        inset 0 -2px 4px #6174bc2e,
+        0 4px 2px #a4b8e7,
+        0 14px 22px -5px #14348054,
+        0 30px 50px -12px #2958bf52;
+      transform: rotate(-10deg);
+      display: grid;
+      place-items: center;
+    }
+    #logo img {
+      width: 100%;
+      mix-blend-mode: multiply;
+      clip-path: inset(9% round 19%);
+    }
+    #logo:after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 1px solid #ffffffba;
+      border-radius: inherit;
+    }
+    #hero {
+      min-height: 196px;
+      padding: 44px 33% 30px 36px;
+    }
+    h1 {
+      font-size: 34px;
+      letter-spacing: -1.2px;
+      line-height: 1.2;
+      margin: 0 0 14px;
+      font-weight: 650;
+    }
+    #sub {
+      color: #505d73;
+      font-size: 14px;
+      margin: 0;
+    }
+    kbd {
+      display: inline-block;
+      line-height: 21px;
+      min-width: 30px;
+      text-align: center;
+      padding: 0 6px;
+      background: #ffffffab;
+      border: 1px solid #727f993b;
+      border-radius: 6px;
+      box-shadow: 0 1px #7887a432;
+      font:
+        500 12px/21px "Segoe UI",
+        sans-serif;
+      color: #31394a;
+    }
+    section {
+      margin: 0 36px;
+      min-height: 150px;
+      padding: 6px 0 24px;
+    }
+    .label {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 9px;
+      gap: 8px;
+    }
+    .row {
+      gap: 10px;
+      background: #f4f5f7;
+      border: 1px solid #18274608;
+      padding: 7px 8px 7px 14px;
+      border-radius: 15px;
+      min-height: 48px;
+    }
+    .row button {
+      background: white;
+      box-shadow: 0 1px 3px #10142315;
+      border: 1px solid #17253b13;
+      padding: 5px 13px;
+      flex: none;
+      font-size: 13px;
+    }
+    .row button:hover {
+      background: #e8edf7;
+    }
+    .path {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      flex: 1;
+      font:
+        13px/1.5 "Segoe UI",
+        sans-serif;
+      color: #333c4c;
+    }
+    .note {
+      margin: 11px 0 0;
+      color: #626977;
+      font-size: 12px;
+      line-height: 1.75;
+    }
+    footer {
+      margin: 0 36px;
+      border-top: 1px solid #eaecef;
+      min-height: 86px;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 17px 0;
+    }
+    .version {
+      font-size: 11px;
+      color: #69717e;
+      line-height: 1.7;
+    }
+    .group {
+      gap: 6px;
+      margin-left: auto;
+    }
+    .primary {
+      background: #17191e;
+      color: white;
+      border-radius: 24px;
+      min-height: 40px;
+      gap: 14px;
+      padding: 0 20px;
+      font-weight: 600;
+    }
+    .primary:hover {
+      background: #303541;
+    }
+    .quiet {
+      color: #545c6b;
+    }
+    .track {
+      margin: 18px 0 0;
+      height: 6px;
+      border-radius: 10px;
+      background: #edf1f8;
+      overflow: hidden;
+    }
+    .track i {
+      display: block;
+      width: 40%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #9db8fa, #315fe0);
+      animation: move 1.6s ease-in-out infinite alternate;
+    }
+    @keyframes move {
+      to {
+        transform: translateX(150%);
+      }
+    }
+    .busy #logo {
+      animation: breathe 2.2s ease-in-out infinite alternate;
+    }
+    @keyframes breathe {
+      to {
+        transform: translateY(-5px) rotate(-5deg);
+      }
+    }
+    details {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+      color: #595f70;
+      margin-top: 10px;
+    }
+    summary {
+      cursor: pointer;
+      width: fit-content;
+      color: #345bb1;
+    }
+    .good {
+      color: #187249;
+    }
+    .warn {
+      color: #a1551a;
+    }
+    @media (max-width: 540px) {
+      #hero {
+        padding: 38px 31% 26px 20px;
+        min-height: 175px;
+      }
+      #logo {
+        width: 18%;
+        right: 8%;
+        top: 87px;
+      }
+      h1 {
+        font-size: 26px;
+      }
+      section,
+      footer {
+        margin: 0 20px;
+      }
+      header {
+        padding-left: 15px;
+      }
+      #sub {
+        font-size: 13px;
+      }
+      .group {
+        gap: 0;
+      }
+      .primary {
+        padding: 0 15px;
+      }
+      .path {
+        font-size: 12px;
+      }
+      .version {
+        font-size: 10px;
+      }
+      .row {
+        gap: 6px;
+        padding-left: 9px;
+      }
+      .row button {
+        padding: 5px 9px;
+      }
+      #sky {
+        height: 220px;
+      }
+      #lines {
+        transform: translateX(9%);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+      }
+    }
+    body {
+      user-select: none;
+      background: #fff;
+    }
+    main {
+      width: 100%;
+      height: 100vh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      box-shadow: none;
+      border-radius: 0;
+    }
+    header,
+    footer,
+    #hero {
+      flex-shrink: 0;
+    }
+    section {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding-bottom: 12px;
+    }
+    .path,
+    details {
+      user-select: text;
+    }
+    header {
+      cursor: default;
+    }
+    @media (max-height: 460px) {
+      #hero {
+        min-height: 140px;
+        padding-top: 25px;
+      }
+      #logo {
+        top: 55px;
+        width: 82px;
+      }
+      #sky {
+        height: 185px;
+      }
+      footer {
+        min-height: 62px;
+        padding: 10px 0;
+      }
+    }
+  </style>
+  <main id="win">
+    <div id="sky">
+      <svg
+        id="lines"
+        viewBox="0 0 652 240"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="ink">
+            <stop stop-color="#719fff" stop-opacity="0" />
+            <stop offset=".33" stop-color="#4777fa" />
+            <stop offset="1" stop-color="#2045da" />
+          </linearGradient>
+        </defs>
+        <g id="art" fill="none"></g>
+      </svg>
+    </div>
+    <header>
+      <img
+        src="data:image/png;base64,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"
+        alt=""
+      /><b>Atd</b
+      ><button id="min" aria-label="最小化">
+        <svg width="14" height="14">
+          <path d="M1 7h12" stroke="currentColor" />
+        </svg></button
+      ><button id="x" aria-label="关闭">
+        <svg width="14" height="14">
+          <path
+            d="M2 2l10 10M2 12L12 2"
+            stroke="currentColor"
+            stroke-width="1.25"
+          />
+        </svg>
+      </button>
+    </header>
+    <div id="logo">
+      <img
+        src="data:image/png;base64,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"
+        alt=""
+      />
+    </div>
+    <div id="hero">
+      <h1 id="title"></h1>
+      <p id="sub"></p>
+    </div>
+    <section id="content" aria-live="polite"></section>
+    <footer>
+      <div class="version">
+        Atd <span id="version"></span>　·　Windows x64<br />未签名开发版
+      </div>
+      <div class="group" id="actions"></div>
+    </footer>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let curves = "";
+    for (let i = 0; i < 52; i++) {
+      const t = i / 51;
+      curves +=
+        '<path d="M 168 ' +
+        (240 + t * 50) +
+        " C 365 " +
+        (245 - t * 26) +
+        " 335 " +
+        (32 + t * 152) +
+        " 480 " +
+        (79 + t * 65) +
+        " S 608 " +
+        (204 - t * 187) +
+        " 740 " +
+        (5 + t * 144) +
+        '" stroke="url(#ink)" opacity=".47" stroke-width=".83"/>';
+    }
+    for (let i = 0; i < 32; i++) {
+      const t = i / 31;
+      curves +=
+        '<path d="M 250 ' +
+        (221 + t * 42) +
+        " C 426 " +
+        (188 - t * 60) +
+        " 452 " +
+        (239 - t * 110) +
+        " 591 " +
+        (98 + t * 40) +
+        " S 656 " +
+        (51 + t * 152) +
+        ' 729 99" stroke="#fff" opacity=".74" stroke-width="1.1"/>';
+    }
+    $("art").innerHTML = curves;
+    const arrow =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>';
+    const folder =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#626c7e" stroke-width="1.65" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>';
+    const bridge = window.chrome.webview;
+    let locked = true,
+      verb = "安装";
+    function send(id) {
+      if (locked) return;
+      locked = true;
+      bridge.postMessage(id);
+    }
+    $("min").onclick = () => bridge.postMessage(3);
+    $("x").onclick = () => send(2);
+    document.querySelector("header").onmousedown = (e) => {
+      if (e.button === 0 && !e.target.closest("button")) {
+        e.preventDefault();
+        bridge.postMessage(4);
+      }
+    };
+    document.onkeydown = (e) => {
+      if (e.key === "Escape") send(2);
+    };
+    function add(parent, tag, cls, text) {
+      const el = document.createElement(tag);
+      el.className = cls;
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    function button(parent, text, id, cls = "") {
+      const b = add(parent, "button", cls, text);
+      b.onclick = () => send(id);
+      return b;
+    }
+    bridge.addEventListener("message", ({ data: v }) => {
+      const c = $("content"),
+        a = $("actions"),
+        busy = v.kind === "progress";
+      if (busy && $("stage")) {
+        $("stage").textContent = v.stage;
+        return;
+      }
+      locked = busy;
+      $("x").disabled = busy;
+      $("win").classList.toggle("busy", busy);
+      $("version").textContent = v.version;
+      c.replaceChildren();
+      a.replaceChildren();
+      c.scrollTop = 0;
+      if (v.verb) verb = v.verb;
+      $("title").textContent = busy ? "正在" + verb + " Atd" : v.title;
+      $("sub").textContent = busy ? "可以最小化窗口，安装会继续。" : v.sub;
+      if (v.hint)
+        $("sub").innerHTML =
+          "按 <kbd>Alt</kbd> + <kbd>空格</kbd>，随时唤起助手。";
+      if (busy) {
+        add(c, "div", "label", v.stage).id = "stage";
+        const bar = add(c, "div", "track", "");
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", "安装进度");
+        add(bar, "i", "", "");
+        a.textContent = "请稍候…";
+        return;
+      }
+      if (v.label) add(c, "div", "label " + (v.tone || ""), v.label);
+      if (v.path) {
+        const r = add(c, "div", "row", "");
+        r.innerHTML = folder;
+        add(r, "span", "path", v.path);
+        if (v.browse) button(r, "更改位置", 101);
+      }
+      if (v.note) add(c, "p", "note", v.note);
+      if (v.details) {
+        const d = add(c, "details", "", "");
+        add(d, "summary", "", "查看详情");
+        add(d, "div", "path", v.details);
+      }
+      if (v.secondary) button(a, v.secondary, 2, "quiet");
+      const b = button(a, v.primary, 100, "primary");
+      if (v.primary !== "关闭") b.insertAdjacentHTML("beforeend", arrow);
+      b.focus();
+    });
+    bridge.postMessage(1);
+  </script>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Atd 浏览器助手</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="9" cy="9" r="5" />
+        <circle cx="16" cy="16" r="4" /></svg
+      >Atd <span id="badge">检查连接</span>
+    </header>
+    <main>
+      <h1>自动连接</h1>
+      <p id="scope">
+        所有 Bot
+        可读取和操作普通网页。网页内容可能发送给模型。要停止访问，请在浏览器扩展管理页停用此扩展。
+      </p>
+      <p id="issue" role="status"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

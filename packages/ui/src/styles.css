@@ -1,0 +1,729 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@source './components';
+
+@custom-variant dark (&:is(.dark *));
+
+/* shadcn preset b27GcrRo: Rhea / Neutral / Inter / Lucide. `:root` carries the light theme and
+   `.dark` the dark one; the page sets `.dark` on the root element from `prefers-color-scheme`
+   (`apps/desktop/src/theme/color-scheme.ts`), which the shell drives from the appearance setting.
+   A nested `.dark` scope (the welcome guide's art) keeps the dark theme under any root.
+
+   The panel background: the fill every window paints over its native glass (Liquid Glass on
+   macOS 26, the visual effect material on macOS 15, the same token on both) and what stands on it.
+   The renderer derives both appearances' values from the panel background setting and sets them
+   on the root element as `--ata-panel-<part>-light` and `-dark`
+   (`apps/desktop/src/theme/panel-background/apply.ts`); each theme scope reads its own, so a
+   scheme switch or a nested `.dark` scope needs no new derivation. Until they are set, and on a
+   page that never sets them (a user app), each falls back to the measured recipe, the setting's
+   default: dark rgb(24 24 24 / 60%) and light rgb(255 255 255 / 56%) over regular glass. The
+   shell's floating glass (`GlassSurface`) takes the same fill through `panelBackground.set`. */
+:root {
+  color-scheme: light;
+  --ata-surface-panel: var(--ata-panel-fill-light, rgb(255 255 255 / 56%));
+  --ata-backdrop-blur: 20px;
+  /* Overlay glass (`surface-glass`). A surface may tune `--ata-glass-fill` (default: the popover
+     fill), `--ata-glass-blur` (default: the shared backdrop blur) and `--ata-glass-shadow` for its
+     fallback material, and `--ata-glass-material` for WebKit's system material (default
+     `-apple-system-glass-material`; a quieter surface may take `-apple-system-glass-material-subdued`).
+     An inactive window turns glass into the dimmed fill; reduced transparency into the opaque one,
+     the panel's own opaque fill, so glass keeps one fill per theme there too. */
+  --ata-glass-fill-opaque: var(--ata-panel-fill-opaque-light, rgb(255 255 255));
+  --ata-glass-fill-inactive: color-mix(in srgb, var(--ata-glass-fill-opaque) 96%, transparent);
+  /* Glass controls (`glass-control`, `glass-state`): the fallback fill and shadow of control-sized
+     glass. In light a control lifts gently over the tinted panel instead of turning stark white; in
+     dark it takes the secondary fill. */
+  --ata-glass-control-fill: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ata-glass-fill-opaque), white 50%) 30%,
+    transparent
+  );
+  --ata-glass-control-shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 0 0 1px var(--ata-glass-edge);
+  /* The settings drawer's fallback fill, where its subdued system glass is off. */
+  --ata-material-settings-content: color-mix(
+    in srgb,
+    var(--ata-glass-fill-opaque) 30%,
+    transparent
+  );
+  /* The settings sidebar card: a faint tint over the window surface, with a quiet hairline. */
+  --ata-surface-settings-sidebar: rgb(0 0 0 / 3%);
+  --ata-border-settings-sidebar: rgb(0 0 0 / 6%);
+  --ata-material-selected: rgb(0 0 0 / 8%);
+  /* Figma card/surface: the fill of cards and alerts (`Card`, `Alert`), which stand on the
+     translucent panel as a lifted translucent layer in both themes (24% panel-tinted lift in
+     light, 6% white in dark) while `--card` stays opaque for floating toasts. */
+  --ata-surface-card: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ata-glass-fill-opaque), white 50%) 24%,
+    transparent
+  );
+  /* Figma surface/detail: the quietest surface for transcript detail cards, table wrappers, and
+     service banners (16% panel-tinted lift in light; 55% muted wash in dark). */
+  --ata-surface-detail: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ata-glass-fill-opaque), white 50%) 16%,
+    transparent
+  );
+  /* Unchecked switch, slider, and progress tracks: crisp track contrast in light mode over any
+     card or glass surface. */
+  --ata-switch-unchecked: rgb(0 0 0 / 16%);
+  /* The hover wash of ghost controls and rows on the window surface, where the opaque `--muted`
+     fill would all but match the light panel. */
+  --ata-surface-ghost-hover: rgb(0 0 0 / 5%);
+  /* Secondary text and icons over the panel fill, also `--muted-foreground` below: 4.5:1 over the
+     translucent fill on any desktop the glass shows, where the preset's grays fail, and over the
+     solid fill of any tone the setting offers. */
+  --ata-text-secondary: var(--ata-panel-text-secondary-light, #636363);
+  /* The content wash shared by user bubbles, attachments, table headers, inline code, keycaps and
+     secondary badges: translucent over the panel, where opaque preset fills read as slabs.
+     `--ata-surface-raised` below remains the opaque surface of an activity result card. */
+  --ata-surface-raised-wash: var(--ata-panel-raised-light, rgb(0 0 0 / 5%));
+  --ata-syntax-variable: #2563eb;
+  /* Figma text/match: search matches in lists, the composer's blue pulled away from the surface
+     (darker in light, paler in dark). */
+  --ata-text-match: color-mix(in srgb, var(--ata-syntax-variable) 80%, black);
+  /* Figma text/link: inline links in product copy, such as `chrome://extensions` in the Chrome
+     setup steps. The macOS link color (NSColor.linkColor), which keeps 4.5:1 on the panel and on
+     the cards over it in both appearances. */
+  --ata-text-link: #0068da;
+  --ata-border-subtle: rgb(0 0 0 / 12%);
+  /* Progress fill, such as the todo ring's completed arc. */
+  --ata-status-progress: #16a34a;
+  /* Warning status, such as context usage nearing its limit; also used as text, so the light value
+     keeps 4.5:1 on the panel. */
+  --ata-status-warning: #b45309;
+  /* Figma surface/raised: the activity result card's own surface. */
+  --ata-surface-raised: #ffffff;
+  /* Figma code/surface: a code block's own surface (the code theme's background), which the
+     block's hover actions also stand on: a well over the panel, as thin as the code theme's syntax
+     colors allow over the thinnest readable fill and thickening to opaque as the panel does. Its
+     line numbers take a color that reads over that well. */
+  --ata-code-surface: var(--ata-panel-code-surface-light, rgb(255 255 255 / 67%));
+  --ata-code-line-number: var(--ata-panel-code-line-number-light, #575757);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  /* Popovers fall back to the panel surface, as in dark, so glass keeps one fill per theme. */
+  --popover: var(--ata-surface-panel);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  /* The panel's secondary text (`--ata-text-secondary`) in place of the preset's oklch(0.556 0 0). */
+  --muted-foreground: var(--ata-panel-text-secondary-light, #636363);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  /* Status tones for 12px status text on its own 10% tint (dark: 20%), at least 4.5:1 over the
+     panel backgrounds: amber waits on the reader, blue runs, green completed, red failed (the
+     destructive hue). */
+  --status-amber: oklch(0.46 0.11 65);
+  --status-blue: oklch(0.46 0.16 255);
+  --status-green: oklch(0.44 0.11 155);
+  --status-red: oklch(0.47 0.19 27.325);
+  --border: oklch(0 0 0 / 10%);
+  --input: oklch(0 0 0 / 9%);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0 0 0 / 10%);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  color-scheme: dark;
+  --ata-surface-panel: var(--ata-panel-fill-dark, rgb(24 24 24 / 60%));
+  --ata-glass-fill-opaque: var(--ata-panel-fill-opaque-dark, rgb(24 24 24));
+  --ata-glass-fill-inactive: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--ata-glass-fill-opaque), white 3%) 96%,
+    transparent
+  );
+  --ata-glass-control-fill: color-mix(in oklch, var(--secondary) 72%, transparent);
+  --ata-glass-control-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 0 0 1px var(--ata-glass-edge);
+  --ata-material-settings-content: color-mix(
+    in srgb,
+    var(--ata-glass-fill-opaque) 10%,
+    transparent
+  );
+  --ata-surface-settings-sidebar: rgb(255 255 255 / 3%);
+  --ata-border-settings-sidebar: rgb(255 255 255 / 6%);
+  --ata-material-selected: rgb(255 255 255 / 12%);
+  /* Figma card/surface (dark): `bg-input/40`, the input's 15% white at 40%. */
+  --ata-surface-card: color-mix(in oklab, var(--input) 40%, transparent);
+  /* Figma surface/detail (dark): `55%` of `--muted`. */
+  --ata-surface-detail: color-mix(in oklab, var(--muted) 55%, transparent);
+  --ata-switch-unchecked: color-mix(in oklab, var(--input) 90%, transparent);
+  --ata-surface-ghost-hover: rgb(255 255 255 / 10%);
+  --ata-text-secondary: var(--ata-panel-text-secondary-dark, #b4b4b4);
+  --ata-surface-raised-wash: var(--ata-panel-raised-dark, rgb(255 255 255 / 8%));
+  --ata-syntax-variable: #60a5fa;
+  /* Figma text/match (#80b7fb). */
+  --ata-text-match: color-mix(in srgb, var(--ata-syntax-variable) 80%, white);
+  /* Figma text/link (#419cff). */
+  --ata-text-link: #419cff;
+  --ata-border-subtle: rgb(255 255 255 / 14%);
+  --ata-status-progress: #22c55e;
+  --ata-status-warning: #f59e0b;
+  --ata-surface-raised: #262626;
+  --ata-code-surface: var(--ata-panel-code-surface-dark, rgb(10 10 10 / 27%));
+  --ata-code-line-number: var(--ata-panel-code-line-number-dark, #a8a8a8);
+  --background: #171a1f;
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: var(--ata-surface-panel);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  /* In place of the preset's oklch(0.708 0 0), as in light. */
+  --muted-foreground: var(--ata-panel-text-secondary-dark, #b4b4b4);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --status-amber: oklch(0.86 0.14 80);
+  --status-blue: oklch(0.83 0.11 250);
+  --status-green: oklch(0.84 0.15 155);
+  --status-red: oklch(0.84 0.11 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* Tokens derived from the theme tokens above. A custom property resolves its `var()`s where it is
+   declared and descendants inherit the result, so these are declared on every theme scope: each
+   resolves its own theme, including a `.dark` scope nested under a light root. */
+:root,
+.dark {
+  /* An opaque, quieter rail: the overlapping spine and curve must not stack alpha. */
+  --activity-connector: color-mix(in srgb, var(--muted-foreground) 45%, var(--background));
+  --ata-glass-edge: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --ata-glass-shadow-default:
+    0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%),
+    0 0 0 1px var(--ata-glass-edge);
+  /* The washes a glass control draws inside its bounds on hover, and when pressed or open. */
+  --ata-glass-control-wash: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --ata-glass-control-wash-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
+  /* A scroll area's resting thumb: the border color on solid surfaces; on glass, where that 10%
+     line all but vanishes into the material, a stronger wash (set by `surface-glass` and
+     `glass-host`). Hover and press keep the shared muted-foreground steps above both. */
+  --ata-scroll-thumb: var(--border);
+  --ata-glass-scroll-thumb: color-mix(in srgb, var(--foreground) 28%, transparent);
+  --ata-surface-settings-content: var(--ata-material-settings-content);
+  /* Drawn text selection in the CodeMirror editors, matching the native one elsewhere on the page:
+     WebKit paints that from the system highlight at 80% opacity, which follows the accent colour
+     and the page's appearance. */
+  --ata-text-selection: color-mix(in srgb, Highlight 80%, transparent);
+  /* Added and removed lines as text (diff counts and diff lines): the progress green pulled toward
+     the foreground so small text stays readable on light and dark surfaces. */
+  --ata-diff-added: color-mix(in oklab, var(--ata-status-progress) 65%, var(--foreground));
+  --ata-diff-removed: var(--destructive);
+  /* The detail hairline shared by transcript detail surfaces (tool cards, reasoning, compaction
+     summaries, approval and answer details), paired with each theme's `--ata-surface-detail`. */
+  --ata-border-detail: var(--border);
+  /* A quote chip's passage when the chip reveals it: a pale yellow behind the text (which keeps its
+     own colour), and the ring over a code block or diagram, whose own fill would hide a tint. */
+  --ata-quote-highlight: color-mix(in srgb, #facc15 35%, transparent);
+  --ata-quote-ring: color-mix(in srgb, #facc15 70%, transparent);
+  --ata-radius-panel: 22px;
+  /* Figma radius/control. */
+  --ata-radius-control: 8px;
+}
+
+/* Reduced transparency: the panel surface (and the popover fill that follows it) turns opaque in
+   its own color, the setting's tone and tint. The shell reports the setting as
+   `data-reduced-transparency` (`window-state.ts`), since WebKit has no
+   `prefers-reduced-transparency`; the media query covers engines that do. Each theme takes its own
+   opaque surface; the dark rules follow the light ones and outrank them. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --ata-surface-panel: var(--ata-panel-fill-opaque-light, rgb(255 255 255));
+  }
+  .dark {
+    --ata-surface-panel: var(--ata-panel-fill-opaque-dark, rgb(24 24 24));
+  }
+}
+:root[data-reduced-transparency='true'] {
+  --ata-surface-panel: var(--ata-panel-fill-opaque-light, rgb(255 255 255));
+}
+:root.dark[data-reduced-transparency='true'],
+:root[data-reduced-transparency='true'] .dark {
+  --ata-surface-panel: var(--ata-panel-fill-opaque-dark, rgb(24 24 24));
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-status-amber: var(--status-amber);
+  --color-status-blue: var(--status-blue);
+  --color-status-green: var(--status-green);
+  --color-status-red: var(--status-red);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-match: var(--ata-text-match);
+  --color-link: var(--ata-text-link);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply font-sans text-foreground;
+  }
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+}
+
+/*
+ * The one glass material for overlay surfaces (menus, selects, popovers, dialogs, sheets, floating
+ * pills); nothing else writes these properties. WebKit's system glass applies where the page may
+ * use it; otherwise, as in a WKWebView without WebKit's private preference, a translucent fill
+ * over a backdrop blur. An inactive window (`data-window-active="false"` on the root) and reduced
+ * transparency drop the blur for a flat fill. The surface keeps this one fill and one shadow:
+ * consumers tune the tokens above rather than setting a background or box-shadow of their own.
+ *
+ * WebKit fills the glass element's whole composited layer, which grows by every outset shadow,
+ * ring and outline on it (RenderBox::applyVisualEffectOverflow), so an outer shadow drew a second,
+ * larger glass frame around the surface. System glass therefore takes only an inset edge; the
+ * drop shadow and outer ring return wherever the glass is off.
+ *
+ * System glass also hosts the element itself inside the material's SwiftUI view (WebKit's
+ * WKMaterialHostingSupport): the element's own painted layer and every composited child layer
+ * become sublayers of a plain CALayer that WebKit's action-disabling delegate does not cover, and
+ * a resize of a rounded glass element rebuilds the SwiftUI view. When those sublayers change
+ * while the surface stays open (a list expands or collapses, a scroll area's layers come or go)
+ * the material can keep drawing the old contents at the new geometry and fade them out: old rows
+ * linger over the new layout. Content that changes like that while open therefore does not go
+ * inside the glass: the glass goes on a childless layer behind it and the content renders above
+ * as an ordinary layer (`glass-host`; `PopoverContent material="backdrop"`). A persistent
+ * composited child (`will-change: transform` on one element that stays as long as the surface)
+ * reduces the churn for content that stays inside the glass, but does not remove it.
+ */
+@utility surface-glass {
+  /* On glass the neutral fills are a translucent wash, as glass controls use on hover: every item
+     highlight (menu, select and command options use `accent`, custom rows and ghost hovers use
+     `muted`) and every muted fill (keycaps, tabs) lets the material show through instead of
+     sitting on it as an opaque gray block. */
+  --accent: var(--ata-glass-control-wash);
+  --muted: var(--ata-glass-control-wash);
+  --ata-scroll-thumb: var(--ata-glass-scroll-thumb);
+  background-color: var(--ata-glass-fill, var(--popover));
+  backdrop-filter: blur(var(--ata-glass-blur, var(--ata-backdrop-blur)));
+  box-shadow: var(--ata-glass-shadow, var(--ata-glass-shadow-default));
+
+  @supports (-apple-visual-effect: -apple-system-glass-material) {
+    background-color: transparent;
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 1px var(--ata-glass-edge);
+    -apple-visual-effect: var(--ata-glass-material, -apple-system-glass-material);
+  }
+
+  :root[data-window-active='false'] & {
+    background-color: var(--ata-glass-fill-inactive);
+    backdrop-filter: none;
+    box-shadow: var(--ata-glass-shadow, var(--ata-glass-shadow-default));
+    -apple-visual-effect: none;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    &,
+    :root[data-window-active='false'] & {
+      background-color: var(--ata-glass-fill-opaque);
+      backdrop-filter: none;
+      box-shadow: var(--ata-glass-shadow, var(--ata-glass-shadow-default));
+      -apple-visual-effect: none;
+    }
+  }
+
+  /* The shell's report of the same setting (see the reduced-transparency tokens above); it follows
+     the inactive-window rule, which has the same specificity, so it wins in both states. */
+  :root[data-reduced-transparency='true'] & {
+    background-color: var(--ata-glass-fill-opaque);
+    backdrop-filter: none;
+    box-shadow: var(--ata-glass-shadow, var(--ata-glass-shadow-default));
+    -apple-visual-effect: none;
+  }
+}
+
+/*
+ * The element over a glass backdrop (`PopoverContent material="backdrop"`): its content renders
+ * above the childless glass layer behind it, outside the material, so it keeps the glass's
+ * translucent neutral washes and scroll thumb itself. The backdrop is its absolutely positioned
+ * first child at `z-index: 0` inside this element's own stacking context, never a negative
+ * `z-index`: a negative-`z-index` composited child causes WebKit to allocate a shared
+ * `m_foregroundLayer` that fails to invalidate vacated bounds when a descendant starts an
+ * accelerated `opacity` transition (leaving stale pre-transition pixels under disabled buttons).
+ */
+@utility glass-host {
+  --accent: var(--ata-glass-control-wash);
+  --muted: var(--ata-glass-control-wash);
+  --ata-scroll-thumb: var(--ata-glass-scroll-thumb);
+  &:where(:not(.fixed, .absolute, .sticky)) {
+    position: relative;
+  }
+  isolation: isolate;
+}
+
+/*
+ * Glass controls: the task panel's buttons, composer field and floating capsules, after iOS 26 and
+ * Raycast's glass pills. A control keeps the one material above and only tunes it: `surface-glass
+ * glass-control` gives it the control-sized fallback fill and shadow, and clips its content so
+ * nothing inside can widen the glass layer. The shared `Button` owns the pressable forms:
+ * `variant="glass"` is a control with its own glass; `variant="glass-ghost"` sits flush inside
+ * another glass surface without glass of its own, so glass never stacks.
+ */
+@utility glass-control {
+  --ata-glass-fill: var(--ata-glass-control-fill);
+  --ata-glass-fill-inactive: var(--ata-glass-control-fill);
+  --ata-glass-shadow: var(--ata-glass-control-shadow);
+  overflow: clip;
+}
+
+/*
+ * The states of a pressable glass control, drawn inside its own border box: system glass ignores
+ * background-color, and an outset ring would grow the glass layer (see `surface-glass`). A layer
+ * under the content carries the hover wash, the stronger wash for pressed, expanded and active,
+ * and the focus-visible ring, which mirrors the shared focus ring inward: a 1px line in the ring
+ * color at the layer's edge and a 3px band at 30% just inside it. The layer fills the padding box:
+ * the whole control for borderless glass, where that edge is the glass edge, and the area inside
+ * the transparent border for a control that keeps one, like a `ghost` button's fill.
+ */
+@utility glass-state {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    transition:
+      background-color 150ms ease-out,
+      box-shadow 150ms ease-out;
+  }
+
+  &:hover::before {
+    background-color: var(--ata-glass-control-wash);
+  }
+
+  &:active::before,
+  &[aria-expanded='true']::before,
+  &[aria-pressed='true']::before {
+    background-color: var(--ata-glass-control-wash-strong);
+  }
+
+  &:focus-visible::before {
+    box-shadow:
+      inset 0 0 0 1px var(--ring),
+      inset 0 0 0 4px color-mix(in oklab, var(--ring) 30%, transparent);
+  }
+}
+
+/*
+ * A native scroller with no bar, for a strip that scrolls sideways within a control's own height
+ * (a tab list): WebKit's classic scroller, shown when a mouse is connected or "Show scroll bars" is
+ * Always, would cover the control. `scrollbar-width` reaches WebKit in 18.2; earlier versions hide
+ * the bar through the pseudo-element. Content that scrolls on its own uses `ScrollArea` instead.
+ */
+@utility scrollbar-none {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/*
+ * Custom loops ease but never stop (MOT-15 in the apple-design skill). `--ata-ease-sine` is a
+ * sine, the curve of every oscillation (breathing, floating) whether it runs `alternate` or turns
+ * at a keyframe: it is still only at the instant it turns, where `ease-in-out` lingers there
+ * about a tenth longer.
+ */
+:root {
+  --ata-ease-sine: cubic-bezier(0.37, 0, 0.63, 1);
+}
+
+/*
+ * Loading placeholders (`Skeleton`) rest still, so a quick load swaps static shapes for content;
+ * a wait past one second starts a slow breath between full and 60% opacity, in the spirit of the
+ * system Pulse symbol effect rather than a sweeping highlight. Under Reduce Motion the shapes stay
+ * still: the loading region still names the task, so the pulse is never the only signal.
+ */
+@keyframes ata-placeholder-pulse {
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@utility animate-placeholder {
+  animation: ata-placeholder-pulse 2s var(--ata-ease-sine) 1s infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/*
+ * A tooltip never takes the pointer: its content is `pointer-events-none` (tooltip.tsx), but Radix
+ * positions it inside a wrapper of the same size that would still hit-test. Without this, an open
+ * or fading tooltip swallows hover over whatever it covers, so the control under it neither
+ * highlights nor opens its own tooltip until the pointer moves again.
+ */
+@layer base {
+  [data-radix-popper-content-wrapper]:has(> [data-slot='tooltip-content']) {
+    pointer-events: none;
+  }
+
+  /* Stack non-backdrop direct children of a `glass-host` above its `z-0` glass backdrop without
+     touching `position` or outranking explicit child `z-index` utilities/rules. */
+  :where(.glass-host) > :where(:not([data-slot$='-backdrop'])) {
+    z-index: 1;
+  }
+}
+
+@layer components {
+  /*
+   * Shared `ScrollArea` geometry (`packages/ui/src/components/scroll-area.tsx`). By default a bar
+   * floats `--scroll-bar-inset` (4px; 5px to the 7px thumb) inside the root's edges so it clears
+   * borders and rounded corners, and a reserved lane (`data-lane-y` / `data-lane-x`) couples the
+   * viewport's margin to `--scroll-bar-size`, the matching inset, and `--scroll-bar-gap` (4px; 6px
+   * to the thumb). Surfaces whose parent already pads the edge pass `barInset="flush"`
+   * (`--scroll-bar-inset: 0px`), and any root may override individual edges with
+   * `--scroll-bar-inset-{top,bottom,start,end}`; resetting those on `[data-slot='scroll-area']`
+   * stops an outer scroller's overrides from leaking into a nested one.
+   */
+  [data-slot='scroll-area'] {
+    --scroll-bar-size: 0.625rem;
+    --scroll-bar-inset: 4px;
+    --scroll-bar-gap: 4px;
+    --scroll-bar-inset-top: initial;
+    --scroll-bar-inset-bottom: initial;
+    --scroll-bar-inset-start: initial;
+    --scroll-bar-inset-end: initial;
+  }
+  [data-slot='scroll-area'][data-bar-inset='flush'] {
+    --scroll-bar-inset: 0px;
+  }
+  [data-slot='scroll-area'] > [data-slot='scroll-area-scrollbar'][data-orientation='vertical'] {
+    width: var(--scroll-bar-size);
+    margin-block-start: var(--scroll-bar-inset-top, var(--scroll-bar-inset));
+    margin-block-end: var(--scroll-bar-inset-bottom, var(--scroll-bar-inset));
+    margin-inline-end: var(--scroll-bar-inset-end, var(--scroll-bar-inset));
+    margin-inline-start: 0;
+  }
+  [data-slot='scroll-area'] > [data-slot='scroll-area-scrollbar'][data-orientation='horizontal'] {
+    height: var(--scroll-bar-size);
+    margin-inline-start: var(--scroll-bar-inset-start, var(--scroll-bar-inset));
+    margin-inline-end: var(--scroll-bar-inset-end, var(--scroll-bar-inset));
+    margin-block-end: var(--scroll-bar-inset-bottom, var(--scroll-bar-inset));
+    margin-block-start: 0;
+  }
+  [data-slot='scroll-area-viewport'][data-lane-y='true'] {
+    margin-inline-end: calc(
+      var(--scroll-bar-size) + var(--scroll-bar-inset-end, var(--scroll-bar-inset)) +
+        var(--scroll-bar-gap)
+    );
+  }
+  [data-slot='scroll-area-viewport'][data-lane-x='true'] {
+    margin-block-end: calc(
+      var(--scroll-bar-size) + var(--scroll-bar-inset-bottom, var(--scroll-bar-inset)) +
+        var(--scroll-bar-gap)
+    );
+  }
+  /* Radix mounts a bar on any >0px difference, including 1px subpixel rounding; hide the bar
+     whenever the viewport stays within `OVERFLOW_THRESHOLD_PX` while keeping it mounted so Radix
+     retains its overflow style. */
+  [data-slot='scroll-area']:has(> [data-slot='scroll-area-viewport'][data-overflow-y='false'])
+    > [data-slot='scroll-area-scrollbar'][data-orientation='vertical'],
+  [data-slot='scroll-area']:has(> [data-slot='scroll-area-viewport'][data-overflow-x='false'])
+    > [data-slot='scroll-area-scrollbar'][data-orientation='horizontal'] {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /*
+   * Soft content fade at the scrolled edges, after HeroUI's ScrollShadow fade variant: the
+   * content itself dissolves over `--scroll-shadow-size` instead of sitting under a dark band,
+   * so it stays clean on any (including translucent) background. The custom scrollbar is a
+   * sibling overlay and never masked. `--scroll-shadow-inset` keeps the content fully clear for
+   * that distance below the top edge before the fade starts, under an overlay pinned there (the
+   * quick panel's section headings); at its default of 0 the gradients are the plain fade.
+   */
+  .scroll-shadowed {
+    --scroll-shadow-size: 2.5rem;
+    --scroll-shadow-inset: 0px;
+  }
+  .scroll-shadowed[data-top-scroll='true'] {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent var(--scroll-shadow-inset),
+      #000 calc(var(--scroll-shadow-inset) + var(--scroll-shadow-size))
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent var(--scroll-shadow-inset),
+      #000 calc(var(--scroll-shadow-inset) + var(--scroll-shadow-size))
+    );
+  }
+  .scroll-shadowed[data-bottom-scroll='true'] {
+    -webkit-mask-image: linear-gradient(to top, transparent, #000 var(--scroll-shadow-size));
+    mask-image: linear-gradient(to top, transparent, #000 var(--scroll-shadow-size));
+  }
+  .scroll-shadowed[data-top-scroll='true'][data-bottom-scroll='true'] {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent var(--scroll-shadow-inset),
+      #000 calc(var(--scroll-shadow-inset) + var(--scroll-shadow-size)),
+      #000 calc(100% - var(--scroll-shadow-size)),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent var(--scroll-shadow-inset),
+      #000 calc(var(--scroll-shadow-inset) + var(--scroll-shadow-size)),
+      #000 calc(100% - var(--scroll-shadow-size)),
+      transparent
+    );
+  }
+}
+
+/*
+ * Running-text shimmer (`Shimmer`): a foreground-colored band sweeping across muted text. The
+ * band is a gradient layer as wide as the band itself (twice `--ai-shimmer-spread`, its
+ * half-width, scaled to the text length), clipped to the glyphs, and the keyframes move it from
+ * one band-width before the text's leading edge to just past its trailing edge, so the band
+ * clears the text at both ends of every sweep and the next one starts from nothing. The sweep
+ * runs on CSS alone: it does not wait for the renderer's main thread to be free of script work (a
+ * transcript streaming in) and does not restart when React re-renders the element. The element
+ * sets `--ai-shimmer-spread` and `--ai-shimmer-duration`. A percentage `background-position`
+ * places the layer within (element width - layer width), so `100% + layer width` puts its left
+ * edge on the element's right edge.
+ *
+ * The sweep never stops and never runs at one speed (MOT-15). Its speed is one harmonic of the
+ * sweep, continuous across the seam: a third above its mean at the seam, where the band leaves
+ * the text and re-enters it and shows least, and a third below across the text's middle. The
+ * Bézier follows that harmonic within 4% of its speed. A third keeps the band of a
+ * three-character Chinese label ("Running") moving more than half a device pixel each frame; a
+ * two-character one runs near that floor even at one speed. The macOS shell's running text ports
+ * this exactly, curve included (`apps/macos/Sources/AICore/Selection/ShimmerSweep.swift`).
+ */
+@keyframes ai-shimmer-sweep {
+  from {
+    background-position:
+      calc(-2 * var(--ai-shimmer-spread)) center,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 2 * var(--ai-shimmer-spread)) center,
+      0 0;
+  }
+}
+
+@layer components {
+  /* Muted, still text under Reduce Motion or while the app's glow effects are off, which the
+     renderer marks as `data-glow-effects="off"` on the root element (`theme/glow-effects.ts`). */
+  .ai-shimmer {
+    color: var(--muted-foreground);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-glow-effects='off']) .ai-shimmer {
+      background-image:
+        linear-gradient(90deg, #0000, var(--foreground), #0000),
+        linear-gradient(var(--muted-foreground), var(--muted-foreground));
+      background-size:
+        calc(2 * var(--ai-shimmer-spread)) 100%,
+        auto;
+      background-repeat: no-repeat;
+      background-position:
+        calc(-2 * var(--ai-shimmer-spread)) center,
+        0 0;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: ai-shimmer-sweep var(--ai-shimmer-duration) cubic-bezier(0.5, 0.6667, 0.5, 0.3333)
+        infinite;
+    }
+  }
+}

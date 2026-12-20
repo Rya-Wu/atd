@@ -1,0 +1,147 @@
+title = "Atd secrets and private project references"
+
+[extend]
+useDefault = true
+
+# Exact, synthetic values in specific security tests; other values in these files remain scanned.
+[[allowlists]]
+description = "MCP keyring test sentinels"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/agent-service/test/mcp-keyring\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^kc-sentinel-(env-71d2|header-9e04)$''']
+
+[[allowlists]]
+description = "MCP persistence test sentinels"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/agent-service/test/mcp-secrets\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^sentinel-(env-5f1c9a|header-8b2e4d|plugin-3a7f0e|client-6d9b21)$''']
+
+[[allowlists]]
+description = "Launch approval test sentinel"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/agent-service/test/launch-approvals\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^launch-sentinel-env-4c1b$''']
+
+[[allowlists]]
+description = "OAuth header redaction test sentinel"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/agent-service/test/mcp-oauth-headers\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^key-from-env-4711$''']
+
+[[allowlists]]
+description = "Deliberately alphabetic AWS-shaped scanner fixture"
+targetRules = ["aws-access-token"]
+condition = "AND"
+paths = ['''(^|/)apps/agent-service/test/memory-scanner\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^AKIAABCDEFGHIJKLMNOP$''']
+
+[[allowlists]]
+description = "Sparkle's public verification key, never its signing secret"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/macos/project\.yml$''']
+regexTarget = "line"
+regexes = ['''^\s*SUPublicEDKey: [A-Za-z0-9+/]{43}=$''']
+
+[[allowlists]]
+description = "Atd for Chrome's public manifest keys (they fix the extension IDs); the private halves were never kept"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/chrome-extension/flavors\.ts$''']
+regexTarget = "line"
+regexes = ['''^\s*key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA[A-Za-z0-9+/]{342}IDAQAB',$''']
+
+[[allowlists]]
+description = "Exact public EdDSA key shipped to existing Atd users, pinned by the upgrade gate"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/macos/scripts/signing/upgrade-compat\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^ZkMCOa3sWdgMqszOe6hWN78I1eh77SzbSaghs2iy6lU=$''']
+
+[[allowlists]]
+description = "The same public EdDSA key, which the diagnostics scrubber must keep verbatim"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/macos/Tests/AICoreTests/DiagnosticsScrubberSecurityTests\.swift$''']
+regexTarget = "secret"
+regexes = ['''^ZkMCOa3sWdgMqszOe6hWN78I1eh77SzbSaghs2iy6lU=$''']
+
+[[allowlists]]
+description = "Synthetic diagnostics test users, some named after protected folders and data stores"
+targetRules = ["personal-home-path"]
+condition = "AND"
+paths = ['''(^|/)apps/macos/Tests/AICoreTests/Diagnostics[A-Za-z]+Tests\.swift$''']
+regexTarget = "secret"
+regexes = ['''^(alicecorp|atd|desktop|documents|downloads|extractions|memory|resources|tasks)$''']
+
+[[allowlists]]
+description = "Public Cloudflare Web Analytics browser beacon token rendered into production website HTML"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/website/src/lib/site-facts\.server\.ts$''']
+regexTarget = "secret"
+regexes = ['''^f4cd11a22cbe46f2a97edb78d28184c1$''']
+
+[[allowlists]]
+description = "Exact public upstream commit for the vendored lndev brand assets"
+targetRules = ["sourcegraph-access-token"]
+condition = "AND"
+paths = ['''(^|/)packages/ui/src/assets/brands/lndev/sources\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"revision": "1762cfa050cdba49ba85c813a434d2526cdf0839",$''']
+
+[[rules]]
+id = "private-figma-file"
+description = "Keep design file URLs in ignored local project context"
+regex = '''https?://(?:www\.)?figma\.com/(?:design|file|proto|board)/([A-Za-z0-9]{15,})(?:[/?#\s)"'`]|$)'''
+secretGroup = 1
+keywords = ["figma.com"]
+
+[[rules]]
+id = "temporary-figma-asset"
+description = "Save required exported assets locally instead of publishing temporary MCP URLs"
+regex = '''https?://(?:www\.)?figma\.com/api/mcp/asset/[A-Za-z0-9._/-]+'''
+keywords = ["figma.com/api/mcp/asset"]
+
+[[rules]]
+id = "private-cloudflare-account"
+description = "Account identifiers belong in local deployment configuration"
+regex = '''(?i)(?:account_id["']?\s*[:=]\s*["']?|dash\.cloudflare\.com/)([a-f0-9]{32})'''
+secretGroup = 1
+keywords = ["account_id", "dash.cloudflare.com"]
+
+[[rules]]
+id = "personal-home-path"
+description = "Use repository-relative paths or a neutral fixture user"
+regex = '''/(?:Users|home)/([A-Za-z0-9_.-]+)'''
+secretGroup = 1
+keywords = ["/Users/", "/home/"]
+[[rules.allowlists]]
+description = "Neutral example users, not personal account names"
+regexTarget = "secret"
+regexes = ['''^(me|user|dev|a|u|x|test|USERNAME|username|runner)$''']
+
+[[rules]]
+id = "private-local-config"
+description = "Local project context, deployment config and secret files must stay untracked"
+path = '''(^|/)(\.local/|\.dev\.vars(?:\.|$)|wrangler\.local\.jsonc$|\.env(?:$|\.))'''
+[[rules.allowlists]]
+paths = ['''(^|/)(\.env|\.dev\.vars)\.example$''']
+
+[[allowlists]]
+description = "Windows browser extension public SPKI used for its stable extension ID"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)apps/windows/browser-extension/manifest\.json$''']
+regexTarget = "secret"
+regexes = ['''^\QMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA02xzDp/oGbevw82EhcSno9xMlAg7rdveXHvz3ijqif8a6NSsueXoVDR7Bk/86Sv9hi/l8H+P1fmTDAC+6seYXWuZnWDAatmDjx95ZR989fqyLZ9ukg9jHRpcz2f8VLDHMN8qmjPeldpaj8M4Ih//X4K68E7lgxnRz6E5oe1Ae/GGCoETIML99A4xVDXfz6F9Hl2KhH/3eK4q3D3PYmWB++2tE0nZi8ebnt2NFhuMSq33TgQrzLNbEIj1sfxrRRQNmbx6tkcpRjL4yqFIyXrVY/JcDgmDBzKlfIVTTdKJVGrYSmwV+vSUvfIMfzksTHAoLIFUAUXh446J0jyqd1Q05QIDAQAB\E$''']

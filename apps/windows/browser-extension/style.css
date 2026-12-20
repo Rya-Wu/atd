@@ -1,0 +1,87 @@
+html {
+  color-scheme: light dark;
+  font:
+    13px/1.55 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+}
+body {
+  width: 308px;
+  margin: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+header,
+main {
+  padding: 16px 18px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 10%, transparent);
+  font-size: 15px;
+  font-weight: 650;
+}
+svg {
+  width: 19px;
+  fill: currentColor;
+}
+#badge {
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 20px;
+  background: color-mix(in srgb, CanvasText 7%, Canvas);
+  font-size: 12px;
+  font-weight: 500;
+}
+#badge.live {
+  background: light-dark(#e0f6ec, #133d31);
+  color: light-dark(#126343, #8defba);
+}
+h1 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+p {
+  margin: 12px 0;
+  color: color-mix(in srgb, CanvasText 72%, Canvas);
+  overflow-wrap: anywhere;
+}
+#site {
+  margin-top: 2px;
+  font-size: 12px;
+}
+#issue {
+  color: light-dark(#a33b21, #ffa98c);
+}
+button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px;
+  border: 0;
+  border-radius: 9px;
+  font: 600 13px system-ui;
+  cursor: pointer;
+  background: CanvasText;
+  color: Canvas;
+}
+button + button {
+  margin-top: 8px;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#stop {
+  background: color-mix(in srgb, CanvasText 7%, Canvas);
+  color: CanvasText;
+}
+button[hidden] {
+  display: none;
+}
