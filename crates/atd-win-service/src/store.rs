@@ -1,3 +1,4 @@
+mod conversations;
 mod images;
 use atd_win_contracts::Id;
 pub(crate) use images::pictures;
@@ -58,17 +59,21 @@ impl Store {
         CREATE TABLE IF NOT EXISTS runs(task INTEGER PRIMARY KEY,operation INTEGER,data TEXT,state TEXT);
         CREATE TABLE IF NOT EXISTS controls(task INTEGER,operation INTEGER,note TEXT,pause INTEGER);
         CREATE TABLE IF NOT EXISTS member_chat(task INTEGER,member TEXT,seq INTEGER,question TEXT,answer TEXT,PRIMARY KEY(task,member,seq));
+        CREATE TABLE IF NOT EXISTS task_plans(task INTEGER PRIMARY KEY,steps TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS graphs(task INTEGER PRIMARY KEY,data TEXT);
         CREATE TABLE IF NOT EXISTS compact_counts(task INTEGER PRIMARY KEY,total INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS checkpoints(task INTEGER PRIMARY KEY,through INTEGER NOT NULL,summary TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS request_metrics(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS context_usage(task INTEGER PRIMARY KEY,used INTEGER NOT NULL,budget INTEGER NOT NULL,trimmed INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS messages(task INTEGER,start INTEGER,len INTEGER,PRIMARY KEY(task,start));
+        CREATE TABLE IF NOT EXISTS message_times(task INTEGER PRIMARY KEY,at INTEGER NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS clean_message_times AFTER DELETE ON tasks
+            BEGIN DELETE FROM message_times WHERE task=OLD.id; END;
         CREATE TABLE IF NOT EXISTS message_images(task INTEGER,start INTEGER,ordinal INTEGER,data TEXT NOT NULL,PRIMARY KEY(task,start,ordinal),FOREIGN KEY(task,start) REFERENCES messages(task,start) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS prompt_inputs(task INTEGER,start INTEGER,op INTEGER UNIQUE,PRIMARY KEY(task,start));
         CREATE TABLE IF NOT EXISTS ops(id INTEGER PRIMARY KEY,task INTEGER,status TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS approvals(id INTEGER PRIMARY KEY,task INTEGER UNIQUE,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS denials(reason TEXT,at_time INTEGER DEFAULT (unixepoch()));
-        CREATE TABLE IF NOT EXISTS skill_files(skill TEXT NOT NULL,path TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(skill,path));
         CREATE TABLE IF NOT EXISTS library(kind TEXT,name TEXT,body TEXT,PRIMARY KEY(kind,name));").map_err(error)?;
         Ok(Self {
             db,
@@ -82,9 +87,9 @@ impl Store {
             "Gateway blocked by organization policy"
             | "Cannot read organization policy"
             | "Invalid gateway policy" => "organization policy",
-            "远程网关必须使用 HTTPS，并选择内网或公网连接"
-            | "该地址属于公网，请在模型设置中允许公网 HTTPS"
-            | "该域名解析到公网，请在模型设置中允许公网 HTTPS" => {
+            "当前仅允许本机网关，请检查连接设置"
+            | "该地址属于公网，请在模型设置中允许公网访问"
+            | "该域名解析到公网，请在模型设置中允许公网访问" => {
                 "network boundary"
             }
             "Gateway TLS verification failed. Check the hostname and Windows CA store." => {
@@ -126,46 +131,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn create(&self, task: Id, title: &str, profile: &str) -> Result<()> {
-        self.db
-            .execute(
-                "INSERT INTO tasks(id,title,profile,updated) VALUES(?1,?2,?3,?1)",
-                params![
-                    task.get(),
-                    title.chars().take(80).collect::<String>(),
-                    profile
-                ],
-            )
-            .map_err(error)?;
-        Ok(())
-    }
-
-    pub fn profile(&self, task: Id) -> Result<String> {
-        self.db
-            .query_row("SELECT profile FROM tasks WHERE id=?1", [task.get()], |r| {
-                r.get(0)
-            })
-            .map_err(error)
-    }
-
-    pub fn history(&self) -> Result<Vec<(Id, String)>> {
-        self.conversations(false)
-    }
-    pub fn conversations(&self, archived: bool) -> Result<Vec<(Id, String)>> {
-        let mut stmt = self.db.prepare("SELECT id,title FROM tasks WHERE (id IN (SELECT task FROM archived))=? ORDER BY updated DESC LIMIT 100")
-            .map_err(error)?;
-        let rows = stmt
-            .query_map([archived], |row| {
-                Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(error)?;
-        rows.map(|r| {
-            let (id, title) = r.map_err(error)?;
-            Ok((Id::new(id).ok_or("Invalid task ID")?, title))
-        })
-        .collect()
-    }
-
     pub(crate) fn log(&self, id: Id) -> PathBuf {
         self.dir.join(format!("{id}.jsonl"))
     }
@@ -175,18 +140,24 @@ impl Store {
     }
     pub fn append_group(&self, id: Id, messages: &[&Value], op: Id) -> Result<()> {
         let tx = self.write_tx()?;
-        for message in messages {
-            self.write_record(id, message, op)?;
-        }
+        self.write_records(id, messages.iter().copied(), op)?;
         tx.commit().map_err(error)
     }
     pub(crate) fn write_record(&self, id: Id, message: &Value, op: Id) -> Result<()> {
-        let bytes = images::log_bytes(message)?;
-        if bytes.len() > 2_000_000 {
-            return Err("Message is too large".into());
-        }
+        self.write_records(id, [message], op)
+    }
+
+    // The caller holds the WAL writer. Flush one contiguous group before its
+    // SQLite index and run checkpoint can commit. A failed group remains an
+    // unindexed tail handled by the same recovery path as a single record.
+    pub(crate) fn write_records<'a>(
+        &self,
+        id: Id,
+        messages: impl IntoIterator<Item = &'a Value>,
+        op: Id,
+    ) -> Result<()> {
         let tx = &self.db;
-        let pos: u64 = tx
+        let mut pos: u64 = tx
             .query_row("SELECT end_pos FROM tasks WHERE id=?1", [id.get()], |r| {
                 r.get(0)
             })
@@ -211,31 +182,39 @@ impl Store {
             file.set_len(pos).map_err(error)?;
         }
         file.seek(SeekFrom::Start(pos)).map_err(error)?;
-        file.write_all(&bytes)
-            .and_then(|_| file.write_all(b"\n"))
-            .and_then(|_| file.sync_data())
-            .map_err(error)?;
-        tx.execute(
-            "INSERT INTO messages VALUES(?1,?2,?3)",
-            params![id.get(), pos, bytes.len()],
-        )
-        .map_err(error)?;
-        self.save_images(id, pos, message)?;
-        // Until the first answer/tool effect is committed, a cancelled or failed
-        // input is display-only. The marker shares the message's transaction.
-        if message["role"] == "user" && message["atd_steer"] != true {
+        for message in messages {
+            let (bytes, at) = images::log_bytes(message)?;
+            if bytes.len() > 2_000_000 {
+                return Err("Message is too large".into());
+            }
+            file.write_all(&bytes)
+                .and_then(|_| file.write_all(b"\n"))
+                .map_err(error)?;
             tx.execute(
-                "INSERT INTO prompt_inputs VALUES(?1,?2,?3)",
-                params![id.get(), pos, op.get()],
+                "INSERT INTO messages VALUES(?1,?2,?3)",
+                params![id.get(), pos, bytes.len()],
             )
             .map_err(error)?;
-        } else {
-            tx.execute("DELETE FROM prompt_inputs WHERE op=?1", [op.get()])
+            self.save_images(id, pos, message)?;
+            self.record_message_time(id, message, at)?;
+            // Until the first answer/tool effect is committed, a cancelled or failed
+            // input is display-only. The marker shares the message's transaction.
+            if message["role"] == "user" && message["atd_steer"] != true {
+                tx.execute(
+                    "INSERT INTO prompt_inputs VALUES(?1,?2,?3)",
+                    params![id.get(), pos, op.get()],
+                )
                 .map_err(error)?;
+            } else {
+                tx.execute("DELETE FROM prompt_inputs WHERE op=?1", [op.get()])
+                    .map_err(error)?;
+            }
+            pos += bytes.len() as u64 + 1;
         }
+        file.sync_data().map_err(error)?;
         tx.execute(
             "UPDATE tasks SET end_pos=?2,updated=?3 WHERE id=?1",
-            params![id.get(), pos + bytes.len() as u64 + 1, op.get()],
+            params![id.get(), pos, op.get()],
         )
         .map_err(error)?;
         Ok(())
@@ -314,6 +293,34 @@ impl Store {
         }
         result.reverse();
         Ok((result, earliest))
+    }
+
+    // A fresh user message supersedes the pending operation without approving it.
+    // Only consume the exact prompt shown by the host, with the new message's commit.
+    pub fn replace_run(&self, task: Id, supersedes: Option<Id>) -> Result<()> {
+        if let Some(id) = supersedes {
+            let removed = self
+                .db
+                .execute(
+                    "DELETE FROM approvals WHERE task=? AND id=?",
+                    params![task.get(), id.get()],
+                )
+                .map_err(error)?;
+            if removed != 1 {
+                return Err("审批状态已变化，请重新打开对话。".into());
+            }
+            self.status(id, "denied")?;
+        }
+        self.db
+            .execute("DELETE FROM graphs WHERE task=?", [task.get()])
+            .map_err(error)?;
+        self.db
+            .execute("DELETE FROM controls WHERE task=?", [task.get()])
+            .map_err(error)?;
+        self.db
+            .execute("DELETE FROM runs WHERE task=?", [task.get()])
+            .map_err(error)?;
+        Ok(())
     }
 
     pub fn pending(&self, task: Id) -> Result<Option<(u64, String)>> {

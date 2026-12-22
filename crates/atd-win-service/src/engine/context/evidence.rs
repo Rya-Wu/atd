@@ -52,7 +52,7 @@ fn activity(message: &Value) -> Option<(&str, &str, &str)> {
         return None;
     }
     Some((
-        meta["name"].as_str()?,
+        activity::tool_name(meta["name"].as_str()?),
         meta["state"].as_str()?,
         message["content"].as_str()?,
     ))
@@ -90,7 +90,7 @@ impl Evidence {
                 self.latest = Some(start);
             }
         } else if let Some((name, state, _)) = activity(message) {
-            if name == "update_plan" && state == "done" {
+            if matches!(name, "todo_plan" | "update_plan") && state == "done" {
                 self.plan = Some(start);
             } else {
                 self.result = Some(start);

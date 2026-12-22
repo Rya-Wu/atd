@@ -316,7 +316,7 @@ pub fn show(mut rgb: Vec<u8>, width: i32, height: i32) -> io::Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST,
             PIN,
-            wide(tr("Atd · Draw on pin", "Atd · 拖动画笔标注")).as_ptr(),
+            wide(tr("Piu · Draw on pin", "Piu · 拖动画笔标注")).as_ptr(),
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

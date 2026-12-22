@@ -1,26 +1,55 @@
 mod calls;
 mod images;
+mod meter;
+pub(crate) use meter::Metrics;
 
 use super::{ChatEvent, Profile, Result, network};
 use serde_json::{Value, json};
 
 #[derive(Default)]
 struct Reply {
+    meter: meter::Meter,
     text: String,
     summary: String,
     calls: Vec<Value>,
     images: images::Images,
+    reasoning: bool,
     done: bool,
     truncated: bool,
     size: usize,
 }
 
 impl Reply {
-    fn take(&mut self, value: &Value, emit: &mut dyn FnMut(ChatEvent)) -> Result<()> {
+    // Some relays include a null message alongside the actual delta. Others
+    // supply the whole answer in message with an empty delta on the last frame.
+    fn part<'a>(&self, choice: &'a Value, streamed: bool) -> &'a Value {
+        let delta = &choice["delta"];
+        let message = &choice["message"];
+        if !message.is_object() {
+            return delta;
+        }
+        if streamed
+            && let Some(fields) = delta.as_object()
+            && (!fields.is_empty() || !self.text.is_empty() || !self.calls.is_empty())
+        {
+            return delta;
+        }
+        message
+    }
+
+    fn take(
+        &mut self,
+        value: &Value,
+        streamed: bool,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<()> {
         if value.get("error").is_some() {
             return Err("Model returned an error".into());
         }
-        let Some(choice) = value.pointer("/choices/0") else {
+        let choice = &value["choices"][0];
+        let delta = self.part(choice, streamed);
+        self.meter.observe(&value["usage"], delta, streamed);
+        if choice.is_null() {
             // Some compatible gateways send an image result envelope for a
             // generation turn, with no chat choices or finish_reason.
             if let Some(items) = value["data"].as_array()
@@ -37,7 +66,7 @@ impl Reply {
             } else {
                 Err("Invalid gateway response".into())
             };
-        };
+        }
         if let Some(reason) = choice["finish_reason"].as_str() {
             match reason {
                 "stop" | "tool_calls" => (),
@@ -46,7 +75,6 @@ impl Reply {
             }
             self.done = true;
         }
-        let delta = choice.get("message").unwrap_or(&choice["delta"]);
         // Only the provider's explicit public summary is a display field.
         if let Some(t) = delta["reasoning_summary"]
             .as_str()
@@ -67,8 +95,13 @@ impl Reply {
         if let Some(text) = delta["content"].as_str() {
             self.fragment(text, emit)?;
         }
+        let mut thinking = meter::reasoning_bytes(delta) > 0;
         for item in delta["content"].as_array().into_iter().flatten() {
             match item["type"].as_str() {
+                Some("reasoning" | "reasoning_content" | "thinking") => {
+                    thinking |= item["text"].as_str().is_some_and(|s| !s.is_empty());
+                    continue;
+                }
                 Some("reasoning_summary" | "summary_text") => {
                     if let Some(text) = item["text"].as_str() {
                         self.public_summary(text, emit);
@@ -87,7 +120,23 @@ impl Reply {
                 self.images.read(item);
             }
         }
-        self.calls(delta)
+        // A single frame may finish a paragraph and start a call. Announce
+        // the new stage after the paragraph, without exposing private fields.
+        let first_call = self.calls.is_empty();
+        self.calls(delta)?;
+        if streamed && first_call {
+            if !self.calls.is_empty() {
+                emit(ChatEvent::Waiting("正在准备工具调用".into()));
+            } else if thinking
+                && !self.reasoning
+                && self.summary.is_empty()
+                && self.text.trim().is_empty()
+            {
+                self.reasoning = true;
+                emit(ChatEvent::Waiting("模型正在思考".into()));
+            }
+        }
+        Ok(())
     }
 
     fn public_summary(&mut self, text: &str, emit: &mut dyn FnMut(ChatEvent)) {
@@ -131,6 +180,7 @@ impl Reply {
         }
         self.take(
             &serde_json::from_str(data).map_err(|_| "Malformed stream")?,
+            true,
             emit,
         )?;
         Ok(true)
@@ -150,14 +200,24 @@ impl Reply {
                 .iter()
                 .any(|url| url.starts_with("data:image/"));
         if self.truncated && !image_only {
-            if self.calls.is_empty() && self.images.urls.is_empty() && !self.text.trim().is_empty()
-            {
+            if !self.calls.is_empty() {
+                return Err(super::TOOL_LIMIT.into());
+            }
+            if self.images.urls.is_empty() && !self.text.trim().is_empty() {
                 return Err(super::PARTIAL_TEXT.into());
             }
             return Err(super::OUTPUT_LIMIT.into());
         }
         let mut message = json!({"role":"assistant","content":self.text});
         if !self.calls.is_empty() {
+            if self.calls.len() > 1
+                && self
+                    .calls
+                    .iter()
+                    .any(|call| crate::tools::scripted(&call["function"]["name"]))
+            {
+                return Err("Unexpected tool request".into());
+            }
             let mut ids = std::collections::HashSet::new();
             for call in &self.calls {
                 if call["id"] == ""
@@ -206,86 +266,46 @@ impl Reply {
 // consumes, even when a gateway ignores additionalProperties: false.
 pub(crate) fn valid_arguments(name: &str, args: &Value) -> bool {
     let key = match name {
-        "bash" => "command",
+        "code_mode" | "code_wait" => {
+            let Some(obj) = args.as_object() else {
+                return false;
+            };
+            let allowed = if name == "code_mode" {
+                obj.keys()
+                    .all(|k| matches!(k.as_str(), "code" | "yield_time_ms"))
+                    && args["code"]
+                        .as_str()
+                        .is_some_and(|s| !s.trim().is_empty() && s.len() <= 32768)
+            } else {
+                obj.keys()
+                    .all(|k| matches!(k.as_str(), "cell_id" | "terminate" | "yield_time_ms"))
+                    && args["cell_id"].is_string()
+                    && obj.get("terminate").is_none_or(Value::is_boolean)
+            };
+            return allowed
+                && obj
+                    .get("yield_time_ms")
+                    .is_none_or(|t| t.as_u64().is_some_and(|ms| (1..=60000).contains(&ms)));
+        }
+        "run_terminal" | "bash" => "command",
         "powershell" => "script",
         _ => return true,
     };
-    args.as_object()
-        .is_some_and(|a| a.len() == 1 && args[key].is_string())
-}
-
-pub(super) fn complete(
-    p: &Profile,
-    local: bool,
-    key: Option<&str>,
-    messages: &[Value],
-    tools: &[Value],
-    stream: bool,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<Value> {
-    // Borrow image data directly; copying a full attachment into a JSON tree
-    // first would temporarily double the memory needed for the request.
-    #[derive(serde::Serialize)]
-    struct Request<'a> {
-        model: &'a str,
-        messages: &'a [Value],
-        stream: bool,
-        max_tokens: usize,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        thinking: Option<Value>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        tools: Option<&'a [Value]>,
-    }
-    let body = serde_json::to_vec(&Request {
-        model: &p.model,
-        messages,
-        stream,
-        max_tokens: p.max_tokens,
-        thinking: p.disable_thinking.then(|| json!({"type":"disabled"})),
-        tools: (!tools.is_empty()).then_some(tools),
+    args.as_object().is_some_and(|a| {
+        args[key].is_string()
+            && (a.len() == 1
+                || (a.len() == 2
+                    && args["parallel_key"]
+                        .as_str()
+                        .is_some_and(|key| !key.trim().is_empty() && key.len() <= 128)))
     })
-    .map_err(|_| "Invalid request")?;
-    if body.len() > 12 * 1024 * 1024 {
-        return Err("Model input too large".into());
-    }
-    let mut reply = Reply::default();
-    let mut buffer = Vec::new();
-    let mut streamed = false;
-    network::request(p, local, key, "chat/completions", &body, |bytes| {
-        if !stream {
-            buffer.extend_from_slice(bytes);
-            return Ok(());
-        }
-        // A single SSE event may contain a full image. The network layer
-        // caps the whole response at 8 MiB. Scan each incoming byte once.
-        for piece in bytes.split_inclusive(|&c| c == b'\n') {
-            buffer.extend_from_slice(piece);
-            if piece.ends_with(b"\n") {
-                streamed |= reply.event(&buffer, emit)?;
-                buffer.clear();
-            }
-        }
-        Ok(())
-    })?;
-    if stream {
-        streamed |= reply.event(&buffer, emit)?;
-        if !streamed {
-            return Err("Streaming unavailable".into());
-        }
-    } else {
-        reply.take(
-            &serde_json::from_slice(&buffer).map_err(|_| "Malformed response")?,
-            emit,
-        )?;
-    }
-    let tail = reply.images.finish();
-    reply.push_text(&tail, emit)?;
-    reply.assistant(tools)
 }
 
+mod request;
+pub(super) use request::{Transport, complete};
 pub(super) fn image_reply(bytes: &[u8]) -> Result<Value> {
     let mut reply = Reply::default();
     let value = serde_json::from_slice(bytes).map_err(|_| "生图接口返回格式无效")?;
-    reply.take(&value, &mut |_| {})?;
+    reply.take(&value, false, &mut |_| {})?;
     reply.assistant(&[])
 }

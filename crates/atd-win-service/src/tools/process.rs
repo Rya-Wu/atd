@@ -1,16 +1,15 @@
 mod local;
+pub(super) use local::{resolve, system_dir};
 mod shell;
 
 use super::files::{Local, revision};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command},
     ptr::null_mut,
-    sync::mpsc,
-    time::Duration,
 };
 use windows_sys::Win32::System::{
     JobObjects::IsProcessInJob, Registry::*, Threading::CREATE_NO_WINDOW,
@@ -24,7 +23,11 @@ use windows_sys::Win32::{
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Policy {
-    isolated: bool,
+    pub(super) isolated: bool,
+    // Only an absent machine policy enables personal servers. Failed policy
+    // checks and registry-provided JSON must both leave this off.
+    #[serde(skip)]
+    pub(super) personal_mcp: bool,
     #[serde(default)]
     bash: Option<PathBuf>,
     #[serde(default)]
@@ -47,8 +50,8 @@ impl Policy {
 #[serde(deny_unknown_fields)]
 pub(super) struct Server {
     pub server: String,
-    program: PathBuf,
-    args: Vec<String>,
+    pub program: PathBuf,
+    pub args: Vec<String>,
     pub tool: String,
 }
 
@@ -106,19 +109,76 @@ pub(super) fn policy() -> Result<Policy, String> {
 }
 
 pub(super) struct Plan {
-    executable: Local,
+    _executable: Local,
     _lock: std::fs::File,
-    cwd: Local,
+    _cwd: Local,
     _cwd_lock: std::fs::File,
-    arguments: Vec<String>,
-    call: Option<Value>,
-    local_shell: bool,
+    pub command: Command,
     pub preview: String,
+}
+
+pub(super) fn prepare(
+    path: &Path,
+    root: &Path,
+    arguments: &[String],
+    personal: bool,
+) -> Result<Plan, String> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        return Err("Expected a native executable".into());
+    }
+    let executable = Local::new(path)?;
+    let lock = executable.open()?;
+    let cwd = Local::new(root)?;
+    let cwd_lock = cwd.open()?;
+    if !lock.metadata().map_err(|e| e.to_string())?.is_file()
+        || !cwd_lock.metadata().map_err(|e| e.to_string())?.is_dir()
+    {
+        return Err("请检查程序路径和工作目录".into());
+    }
+    let mut command = Command::new(&executable.path);
+    command
+        .current_dir(&cwd.path)
+        .args(arguments)
+        .creation_flags(CREATE_NO_WINDOW)
+        .env_clear();
+    for key in ["SystemRoot", "WINDIR", "TEMP", "TMP"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    if personal {
+        local::environment(&mut command);
+    }
+    let version = revision(&lock)?;
+    Ok(Plan {
+        _executable: executable,
+        _lock: lock,
+        _cwd: cwd,
+        _cwd_lock: cwd_lock,
+        command,
+        preview: format!("Run {} ({}) in {}", path.display(), version, root.display()),
+    })
 }
 
 pub(super) fn plan(root: &Path, name: &str, args: &Value) -> Result<Plan, String> {
     let policy = policy()?;
-    let (path, arguments, call) = match name {
+    // Only the machine policy selects an interpreter. Old approvals still
+    // resolve against their original executable, arguments and preview.
+    let terminal = name == "run_terminal";
+    let name = if terminal {
+        if policy.powershell {
+            "powershell"
+        } else {
+            "bash"
+        }
+    } else {
+        name
+    };
+    let command = if terminal { "command" } else { "script" };
+    let (path, arguments) = match name {
         "bash" => {
             let shell = policy.bash().ok_or("Bash is disabled or unavailable")?;
             let code = super::arg(args, "command")?;
@@ -137,120 +197,35 @@ pub(super) fn plan(root: &Path, name: &str, args: &Value) -> Result<Plan, String
                     "--".into(),
                     code.into(),
                 ],
-                None,
             )
         }
         "powershell" if policy.powershell => {
-            let code = args["script"].as_str().ok_or("script required")?;
-            (local::powershell()?, local::batch(code)?, None)
-        }
-        "mcp_call" => {
-            let server = policy
-                .mcp
-                .into_iter()
-                .find(|s| args["server"] == s.server && args["tool"] == s.tool)
-                .ok_or("MCP tool is not authorized")?;
-            if !args["arguments"].is_object() {
-                return Err("MCP arguments must be an object".into());
+            let code = super::arg(args, command)?;
+            if !policy.isolated
+                && code.trim_start().starts_with('[')
+                && code.trim_end().ends_with(']')
+            {
+                local::native(code)?
+            } else {
+                (local::powershell(!policy.isolated)?, local::batch(code)?)
             }
-            (
-                server.program,
-                server.args,
-                Some(json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
-                "params":{"name":server.tool,"arguments":args["arguments"]}})),
-            )
         }
         _ => return Err("Managed execution is disabled".into()),
     };
-    if !path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-    {
-        return Err("Expected a native executable".into());
-    }
-    let executable = Local::new(&path)?;
-    let lock = executable.open()?;
-    let cwd = Local::new(root)?;
-    let cwd_lock = cwd.open()?;
-    let preview = format!(
-        "Run {} ({}) in {}\nArguments: {}\nCall: {}\nMay change files and access allowed services.",
-        path.display(),
-        revision(&lock)?,
-        root.display(),
-        if name == "powershell" {
-            args["script"].clone()
-        } else {
-            json!(&arguments)
-        },
-        json!(&call)
-    );
-    Ok(Plan {
-        executable,
-        _lock: lock,
-        cwd,
-        _cwd_lock: cwd_lock,
-        arguments,
-        local_shell: !policy.isolated && call.is_none(),
-        call,
-        preview,
-    })
-}
-
-const LIMIT: usize = 128 * 1024;
-fn send(writer: &mut impl Write, message: &Value) -> Result<(), String> {
-    writeln!(writer, "{message}")
-        .and_then(|_| writer.flush())
-        .map_err(|e| e.to_string())
-}
-
-fn reply(input: &mut impl BufRead, id: u32) -> Result<Value, String> {
-    for _ in 0..64 {
-        let mut line = String::new();
-        if input
-            .take((LIMIT + 1) as u64)
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?
-            == 0
-            || line.len() > LIMIT
-        {
-            return Err("MCP reply missing or exceeds 128 KiB".into());
-        }
-        let value: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-        if value["jsonrpc"] != "2.0" || value["id"] != id {
-            continue;
-        }
-        if value.get("error").is_some() {
-            return Err(format!("MCP error: {}", value["error"]));
-        }
-        return value
-            .get("result")
-            .cloned()
-            .ok_or_else(|| "Missing MCP result".into());
-    }
-    Err("Too many MCP notifications".into())
-}
-
-fn run_mcp(
-    mut input: std::process::ChildStdin,
-    output: std::process::ChildStdout,
-    call: Value,
-) -> Result<String, String> {
-    let mut reader = BufReader::new(output);
-    send(
-        &mut input,
-        &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-        "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Atd","version":env!("CARGO_PKG_VERSION")}}}),
-    )?;
-    let init = reply(&mut reader, 1)?;
-    if init["protocolVersion"] != "2025-06-18" || !init["capabilities"]["tools"].is_object() {
-        return Err("Server did not negotiate MCP tools".into());
-    }
-    send(
-        &mut input,
-        &json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-    )?;
-    send(&mut input, &call)?;
-    reply(&mut reader, 2).map(|v| v.to_string())
+    let mut plan = prepare(&path, root, &arguments, !policy.isolated)?;
+    let shown = if name == "powershell" {
+        args[command].clone()
+    } else {
+        json!(&arguments)
+    };
+    plan.preview.push_str(&format!(
+        "\nArguments: {shown}\nCall: null\nMay change files and access allowed services."
+    ));
+    // Avoid incidental shell history and Python bytecode in the workspace.
+    plan.command
+        .env("HISTFILE", "")
+        .env("PYTHONDONTWRITEBYTECODE", "1");
+    Ok(plan)
 }
 
 fn finish(child: &mut Child) {
@@ -259,46 +234,39 @@ fn finish(child: &mut Child) {
     }
 }
 
-pub(super) fn run(plan: Plan) -> Result<String, String> {
-    let mut command = Command::new(&plan.executable.path);
-    command
-        .current_dir(&plan.cwd.path)
-        .args(&plan.arguments)
-        .env_clear();
-    for key in ["SystemRoot", "WINDIR", "TEMP", "TMP"] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
+pub(super) fn run(
+    plan: Plan,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<String, String> {
+    shell::run(plan.command, progress)
+}
+
+pub(super) fn job(
+    limits: &windows_sys::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::{
+        io,
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    };
+    use windows_sys::Win32::System::JobObjects::*;
+    // SAFETY: anonymous job with no inherited handles.
+    let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: this function owns the newly created handle.
+    let job = unsafe { OwnedHandle::from_raw_handle(raw) };
+    // SAFETY: the size matches the supplied structure, the job remains live for this call.
+    unsafe {
+        if SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(limits).cast(),
+            size_of_val(limits) as u32,
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
         }
     }
-    let timeout = Duration::from_secs(30);
-    let Some(call) = plan.call else {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-        // Avoid incidental shell history and Python bytecode in the workspace.
-        command
-            .env("HISTFILE", "")
-            .env("PYTHONDONTWRITEBYTECODE", "1");
-        if plan.local_shell {
-            local::environment(&mut command);
-        }
-        return shell::run(command, timeout);
-    };
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let input = child.stdin.take().ok_or("Missing child input")?;
-    let output = child.stdout.take().ok_or("Missing child output")?;
-    let (tx, rx) = mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        let _ = tx.send(run_mcp(input, output, call));
-    });
-    let result = rx
-        .recv_timeout(timeout)
-        .map_err(|_| "Tool timed out or disconnected; check for side effects".to_string())
-        .and_then(|r| r);
-    finish(&mut child);
-    result
+    Ok(job)
 }

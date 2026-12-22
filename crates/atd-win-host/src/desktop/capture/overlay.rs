@@ -51,7 +51,7 @@ pub fn select() -> io::Result<Option<RECT>> {
         let h = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             NAME,
-            w!("Atd"),
+            w!("Piu"),
             WS_POPUP,
             GetSystemMetrics(SM_XVIRTUALSCREEN),
             GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -94,6 +94,10 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     unsafe {
         match m {
             WM_NCHITTEST => return HTCLIENT as isize,
+            WM_MOUSEACTIVATE => return MA_ACTIVATE as isize,
+            // An Alt release must not enter the system menu and cancel a drag.
+            WM_SYSKEYUP if w == VK_MENU as usize => return 0,
+            WM_SYSCOMMAND if w as u32 & 0xfff0 == SC_KEYMENU => return 0,
             WM_PAINT => paint(h),
             WM_ERASEBKGND => return 1,
             WM_CLOSE | WM_CANCELMODE | WM_CAPTURECHANGED | WM_DISPLAYCHANGE => {

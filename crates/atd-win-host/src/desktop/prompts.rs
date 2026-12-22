@@ -52,7 +52,7 @@ pub fn alert(hwnd: HWND, text: &str) {
     }
     // SAFETY: startup failures can occur before a React page exists.
     unsafe {
-        MessageBoxW(hwnd, wide(text).as_ptr(), w!("Atd"), MB_ICONINFORMATION);
+        MessageBoxW(hwnd, wide(text).as_ptr(), w!("Piu"), MB_ICONINFORMATION);
     }
 }
 

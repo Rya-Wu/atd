@@ -122,7 +122,19 @@ pub(super) fn run(s: &Store, task: Id, op: Id, id: Id, key: u64) -> Result<bool>
     let result = (|| {
         s.append(task, &message, op)?;
         messages.push(message);
-        let mut reply = gateway::chat(&s.dir, messages, &[], &mut |_| Ok(()))?;
+        let mut metrics = context::metrics::Writer::new(s, task);
+        let reply = gateway::chat(&s.dir, messages, &[], &mut |event| {
+            match event {
+                gateway::ChatEvent::Context(usage) => {
+                    context::report(s, task, usage, &mut |_| Ok(()))?
+                }
+                gateway::ChatEvent::Metrics(sample) => metrics.submit(sample),
+                _ => {}
+            }
+            Ok(())
+        });
+        metrics.finish(&mut |_| Ok(()))?;
+        let mut reply = reply?;
         if let Some(bot) = &r.bot {
             reply["atd_bot"] = json!(bot.name);
         }

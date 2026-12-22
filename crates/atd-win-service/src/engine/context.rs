@@ -10,9 +10,26 @@ pub fn skills(s: &Store, emit: &mut Sink<'_>) -> Result<()> {
 }
 
 mod evidence;
+pub(super) mod metrics;
 mod projection;
 use evidence::Evidence;
 pub(super) use projection::history;
+
+fn prepare_message(message: &mut Value) {
+    if let Some(object) = message.as_object_mut() {
+        object.retain(|key, _| !key.starts_with("atd_"));
+    }
+    if let Some(calls) = message.get_mut("tool_calls").and_then(Value::as_array_mut) {
+        for call in calls {
+            if let Some(Value::String(name)) = call.pointer_mut("/function/name") {
+                let current = activity::tool_name(name);
+                if current != name.as_str() {
+                    *name = current.to_owned();
+                }
+            }
+        }
+    }
+}
 
 fn checkpoint(s: &Store, task: Id) -> Result<(u64, String, Option<Evidence>)> {
     let (through, raw) =
@@ -60,6 +77,25 @@ fn details(s: &Store, task: Id, emit: &mut Sink<'_>) -> Result<()> {
 }
 pub fn restore(s: &Store, task: Id, emit: &mut Sink<'_>) -> Result<()> {
     details(s, task, emit)?;
+    if let Some(data) =
+        s.db.query_row(
+            "SELECT data FROM request_metrics WHERE task=?",
+            [task.get()],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(error)?
+    {
+        // A restored snapshot can be from a process stopped mid-stream.
+        if gateway::conversation_id(&s.dir).ok() == Some(s.profile(task)?)
+            && let Ok(mut sample) = serde_json::from_str::<gateway::Metrics>(&data)
+        {
+            sample.live = false;
+            emit(Event::Metrics {
+                data: sample.encode(),
+            })?;
+        }
+    }
     let saved =
         s.db.query_row(
             "SELECT used,budget,trimmed FROM context_usage WHERE task=?1",
@@ -76,10 +112,9 @@ pub fn restore(s: &Store, task: Id, emit: &mut Sink<'_>) -> Result<()> {
         .map_err(error)?;
     if let Some(mut event) = saved {
         if let Event::Context { ref mut limit, .. } = event
-            && let Ok(profile) = gateway::conversation_id(&s.dir)
-            && profile == s.profile(task)?
+            && let Ok(current) = gateway::input_limit(&s.dir)
         {
-            *limit = gateway::input_limit(&s.dir)?;
+            *limit = current;
         }
         return emit(event);
     }
@@ -130,7 +165,10 @@ pub fn compact(s: &Store, task: Id, emit: &mut Sink<'_>) -> Result<()> {
             r.get(0)
         })
         .map_err(error)?;
-    checkpoint_to(s, task, end, emit)
+    checkpoint_to(s, task, end, emit)?;
+    emit(Event::Info {
+        text: "对话已压缩，原始聊天记录已保留。".into(),
+    })
 }
 
 // Work backwards to a user boundary or a whole assistant/tool pair. Never
@@ -183,15 +221,15 @@ pub(super) fn automatic(s: &Store, task: Id, emit: &mut Sink<'_>, force: bool) -
     emit(Event::Info {
         text: "正在压缩早期记录，保留近期对话与工具结果…".into(),
     })?;
-    checkpoint_to(s, task, end, emit)
+    checkpoint_to(s, task, end, emit)?;
+    emit(Event::Info {
+        text: String::new(),
+    })
 }
 
 fn checkpoint_to(s: &Store, task: Id, end: u64, emit: &mut Sink<'_>) -> Result<()> {
     if s.pending(task)?.is_some() {
         return Err("请先处理待审批操作。".into());
-    }
-    if gateway::conversation_id(&s.dir)? != s.profile(task)? {
-        return Err("模型连接已改变，无法将历史发送到其他网关。".into());
     }
     let (through, mut summary, previous) = checkpoint(s, task)?;
     if end <= through {
@@ -221,7 +259,7 @@ fn checkpoint_to(s: &Store, task: Id, end: u64, emit: &mut Sink<'_>) -> Result<(
             continue;
         }
         let mut message: Value = serde_json::from_str(&line).map_err(error)?;
-        if message["atd_omitted"] == true {
+        if message["atd_omitted"] == true || message["atd_code_inner"] == true {
             continue;
         }
         evidence.observe(start, &message);
@@ -229,9 +267,7 @@ fn checkpoint_to(s: &Store, task: Id, end: u64, emit: &mut Sink<'_>) -> Result<(
             continue;
         }
         included = true;
-        if let Some(object) = message.as_object_mut() {
-            object.retain(|k, _| !k.starts_with("atd_"));
-        }
+        prepare_message(&mut message);
         let clean = serde_json::to_string(&message).map_err(error)? + "\n";
         let mut next = clean.as_str();
         while !next.is_empty() {
@@ -285,8 +321,5 @@ fn checkpoint_to(s: &Store, task: Id, end: u64, emit: &mut Sink<'_>) -> Result<(
         used,
         limit,
         trimmed: false,
-    })?;
-    emit(Event::Info {
-        text: "已用摘要接续对话，原始聊天记录已保留。".into(),
     })
 }

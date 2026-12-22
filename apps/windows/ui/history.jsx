@@ -1,6 +1,7 @@
 import { conversationTitle } from './conversation-title';
+import { messageAge, useMessageClock } from './message-time';
 import { Badge } from '@atd/ui/components/badge';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   ChevronRight,
   FolderPlus,
@@ -10,7 +11,6 @@ import {
   ArchiveRestore,
   Bot,
   Clock3,
-  Ellipsis,
   Pencil,
   Search,
   Settings2,
@@ -30,20 +30,46 @@ import {
   ContextMenuContent,
   ContextMenuItem,
 } from '@atd/ui/components/context-menu';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from '@atd/ui/components/dropdown-menu';
-import logo from '../assets/icon-128.png';
 
 function selectTitle(node) {
   node?.focus();
   node?.select();
 }
+const dotColors = {
+  回复中: 'bg-status-blue',
+  待审批: 'bg-status-orange',
+  已完成: 'bg-status-green',
+};
+
+export function ConversationStatus({ status }) {
+  return (
+    <span className="flex size-2 shrink-0 items-center" title={status}>
+      {dotColors[status] && <span className={'size-full rounded-full ' + dotColors[status]} />}
+      {status && <span className="sr-only">{status}</span>}
+    </span>
+  );
+}
+
+export const MessageTime = memo(function MessageTime({ at, now }) {
+  if (!Number.isFinite(at) || at <= 0) return null;
+  const date = new Date(at * 1000);
+  if (!Number.isFinite(date.getTime())) return null;
+  return (
+    <time
+      className="shrink-0 text-xs font-normal whitespace-nowrap text-muted-foreground tabular-nums"
+      dateTime={date.toISOString()}
+      title={'最新消息 · ' + date.toLocaleString()}
+    >
+      <span className="sr-only">最新消息 </span>
+      {messageAge(now - at)}
+    </time>
+  );
+});
+
 function HistoryRow({
   status,
+  messageAt,
+  now,
   automated,
   title,
   selected,
@@ -54,21 +80,9 @@ function HistoryRow({
   action,
 }) {
   const [editing, edit] = useState(false);
-  function commands(Item) {
-    const Icon = archived ? ArchiveRestore : Archive;
-    return (
-      <>
-        <Item disabled={blocked} onSelect={() => edit(true)}>
-          <Pencil />
-          重命名
-        </Item>
-        <Item disabled={blocked} onSelect={() => action(archived ? 'restore' : 'archive')}>
-          <Icon />
-          {archived ? '恢复对话' : '归档'}
-        </Item>
-      </>
-    );
-  }
+  const Icon = archived ? ArchiveRestore : Archive;
+  const label = archived ? '恢复对话' : '归档';
+  const toggleArchive = () => action(archived ? 'restore' : 'archive');
   if (editing)
     return (
       <Input
@@ -80,7 +94,7 @@ function HistoryRow({
         onBlur={(e) => {
           edit(false);
           const next = e.currentTarget.value.trim();
-          if (!blocked && next && next !== title) action('rename', next);
+          if (next && next !== title) action('rename', next);
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -94,46 +108,58 @@ function HistoryRow({
     );
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild disabled={blocked}>
-        <div className="conversation-row group flex min-w-0 items-center gap-1 rounded-xl pr-1 focus-within:bg-sidebar-accent hover:bg-sidebar-accent has-aria-current:bg-sidebar-accent">
+      <ContextMenuTrigger asChild>
+        <div className="conversation-row flex min-w-0 items-center gap-1 rounded-xl pr-1 hover:bg-sidebar-accent">
           <button
-            className="flex min-w-0 flex-1 items-center gap-1.5 py-2 pl-3 text-left text-sm disabled:opacity-50"
+            className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 py-1 pl-0.5 text-left text-sm disabled:opacity-50"
             aria-current={selected ? 'page' : undefined}
+            aria-keyshortcuts="F2"
             disabled={blocked && !canBrowse}
-            title={title}
+            title={status ? title + ' · ' + status : title}
             onClick={select}
+            onKeyDown={(event) => {
+              if (event.key !== 'F2' || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              edit(true);
+            }}
           >
-            {automated && (
-              <Badge variant="status" tone="blue" className="px-1.5">
-                自动化
-              </Badge>
-            )}
-            <span className="truncate">{title}</span>
+            <ConversationStatus status={status} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">{title}</span>
+              {(automated || !!messageAt) && (
+                <span className="flex items-center gap-1.5">
+                  {automated && (
+                    <Badge variant="status" tone="blue" className="px-1.5">
+                      自动化
+                    </Badge>
+                  )}
+                  <MessageTime at={messageAt} now={now} />
+                </span>
+              )}
+            </span>
           </button>
-          {status === '待审批' ? (
-            <Badge variant="status" tone="amber" className="px-1.5">
-              待审批
-            </Badge>
-          ) : (
-            status && <output className="shrink-0 text-xs text-muted-foreground">{status}</output>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={'更多 · ' + title}
-                disabled={blocked}
-                className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
-              >
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>{commands(DropdownMenuItem)}</DropdownMenuContent>
-          </DropdownMenu>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={label + ' · ' + title}
+            title={label}
+            className="text-muted-foreground"
+            onClick={toggleArchive}
+          >
+            <Icon />
+          </Button>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent>{commands(ContextMenuItem)}</ContextMenuContent>
+      <ContextMenuContent onCloseAutoFocus={(event) => event.preventDefault()}>
+        <ContextMenuItem onSelect={() => edit(true)}>
+          <Pencil />
+          重命名
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={toggleArchive}>
+          <Icon />
+          {label}
+        </ContextMenuItem>
+      </ContextMenuContent>
     </ContextMenu>
   );
 }
@@ -145,9 +171,10 @@ export function Sidebar({
   jobs,
   archivedJobs = [],
   historyAction,
+  canPark,
   canBrowse,
   turnStates,
-  id,
+  task,
   go,
   blocked,
   show,
@@ -156,6 +183,7 @@ export function Sidebar({
   const [search, filter] = useState('');
   const [archived, archive] = useState(false);
   const [onlyPending, filterPending] = useState(false);
+  const now = useMessageClock();
   const waiting = [...jobs, ...archivedJobs].filter(
     ([, key]) => turnStates[key] === '待审批',
   ).length;
@@ -182,15 +210,20 @@ export function Sidebar({
       .map((space) => ({ ...space, rows: bySpace.get(space.id) || [] }))
       .filter((space) => space.rows.length || (!pending && !archived && !query));
   }, [archived, archivedJobs, jobs, search, spaces, pending, turnStates]);
+  function neighbors(id) {
+    const keys = groups
+      .filter((group) => pending || !spaces.items.length || !collapsed[group.id])
+      .flatMap((group) =>
+        group.rows.filter((row) => row.index < jobs.length).map((row) => row.key),
+      );
+    const at = keys.indexOf(id);
+    return [...keys.slice(at + 1), ...keys.slice(0, at).reverse()];
+  }
   const Toggle = archived ? ArchiveRestore : Archive;
   const toggleLabel = archived ? '返回最近对话' : '查看已归档';
   return (
-    <aside className="flex h-full min-h-0 w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
-      <div className="flex items-center gap-2 px-4 py-3 text-sm font-semibold">
-        <img alt="" src={logo} className="size-6" />
-        Atd
-      </div>
-      <ScrollArea className="flex-1" barInset="flush" gutter="none">
+    <aside className="flex h-full min-h-0 w-full shrink-0 flex-col bg-sidebar">
+      <ScrollArea className="flex-1" viewportClassName="isolate" barInset="flush" gutter="none">
         <nav aria-label="工作台" className="grid min-w-0 gap-0.5 px-2 py-1">
           <Button
             variant="ghost"
@@ -314,8 +347,7 @@ export function Sidebar({
                             size="sm"
                             className="group min-w-0 flex-1 justify-start gap-1 px-1.5 text-xs text-muted-foreground aria-pressed:text-foreground"
                             aria-pressed={
-                              (jobs[id] ? spaces.threads?.[jobs[id][1]] || '' : spaces.selected) ===
-                              group.id
+                              (task ? spaces.threads?.[task] || '' : spaces.selected) === group.id
                             }
                             title={group.folder || group.name}
                           >
@@ -342,7 +374,7 @@ export function Sidebar({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    disabled={blocked}
+                    disabled={blocked && !canPark}
                     title={group.name + ' · 新建对话'}
                     aria-label={group.name + ' · 新建对话'}
                     onClick={() => {
@@ -365,12 +397,14 @@ export function Sidebar({
                   <HistoryRow
                     key={key}
                     title={title}
+                    messageAt={spaces.messageTimes?.[key]}
+                    now={now}
                     automated={automated}
                     archived={pending ? index >= jobs.length : archived}
                     canBrowse={canBrowse}
                     status={turnStates[key]}
                     blocked={blocked}
-                    selected={(pending || !archived) && id === index}
+                    selected={task === key}
                     select={() =>
                       pending
                         ? index >= jobs.length
@@ -380,7 +414,9 @@ export function Sidebar({
                           ? go('archive', index)
                           : go(index)
                     }
-                    action={(op, value) => historyAction(op, key, value)}
+                    action={(op, value) =>
+                      historyAction(op, key, value, op === 'archive' ? neighbors(key) : [])
+                    }
                   />
                 ))}
               </CollapsibleContent>
@@ -393,7 +429,7 @@ export function Sidebar({
           )}
         </div>
       </ScrollArea>
-      <div className="border-t border-sidebar-border p-2">
+      <div className="p-2">
         <Button variant="ghost" className="w-full justify-start gap-2" onClick={() => show('设置')}>
           <Settings2 />
           设置

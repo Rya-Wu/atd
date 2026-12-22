@@ -43,19 +43,21 @@ impl Work {
         exit: Option<i32>,
         result: &str,
     ) {
-        if !matches!(name, "bash" | "powershell") {
+        if !matches!(name, "run_terminal" | "bash" | "powershell") {
             self.alternate = false;
         }
         self.correction = false;
         match name {
             "edit_file" | "write_file" => self.edits += 1,
-            "read_file" | "search_text" | "find_files" | "read_tool_page" => {
+            "read_file" | "grep" | "find_files" | "read_tool_page" => {
                 self.observations += 1;
                 if name == "read_file" && state == "done" {
                     self.reads += 1;
                 }
             }
-            "bash" | "powershell" if let Some(code) = exit => self.verify(name, args, code, result),
+            "run_terminal" | "bash" | "powershell" if let Some(code) = exit => {
+                self.verify(name, args, code, result)
+            }
             _ => {}
         }
     }
@@ -76,17 +78,18 @@ impl Work {
     }
 
     pub(in crate::engine) fn select(&self, tools: &mut [Value]) {
-        if !tools.iter().any(|t| label(t) == "search_text") {
+        if !tools.iter().any(|t| label(t) == "grep") {
             return;
         }
         if !self.implementation || !tools.iter().any(|t| label(t) == "edit_file") {
             return;
         }
         tools.sort_by_key(|tool| match label(tool) {
-            "bash" | "powershell" if self.alternate || self.recovery.pivot => 3,
-            "search_text" if self.recovery.empty_queries >= 2 => 3,
-            "batch_read" | "edit_file" | "read_file" | "search_text" | "find_files" => 0,
-            "bash" | "powershell" | "write_file" | "read_tool_page" => 1,
+            "run_terminal" | "bash" | "powershell" if self.alternate || self.recovery.pivot => 3,
+            "grep" if self.recovery.empty_queries >= 2 => 3,
+            "code_mode" | "code_wait" | "batch_read" | "edit_file" | "read_file" | "grep"
+            | "find_files" => 0,
+            "run_terminal" | "bash" | "powershell" | "write_file" | "read_tool_page" => 1,
             _ => 2,
         });
     }
@@ -106,7 +109,7 @@ impl Work {
         let available = |name: &str| tools.iter().any(|t| label(t) == name);
         if self.validation.pytest
             && self.pending()
-            && available("bash")
+            && available("run_terminal")
             && !repair
             && last["tool_call_id"]
                 .as_str()
@@ -115,7 +118,7 @@ impl Work {
             && let Some(path) = validation::pytest_target(body.lines())
         {
             let path = path.replace('\\', "/");
-            body.push_str(&format!("\n[Atd workspace status] If relevant and authorized, use this exact bash command to test the change: pytest -q {path}\nRun it directly without filtering or piping output. Then report the result."));
+            body.push_str(&format!("\n[Piu workspace status] If relevant and authorized, use this exact run_terminal command to test the change: pytest -q {path}\nRun it directly without filtering or piping output. Then report the result."));
             return;
         }
         let note = if self.alternate {
@@ -125,7 +128,7 @@ impl Work {
         } else if repair {
             "No new operation ran. Use only the current tool names and their exact JSON schemas."
         } else if self.focus() && (self.reads == 2 || self.observations.is_multiple_of(5)) {
-            "Source inspected. No patch yet. If the target is known, call edit_file now with path, old_text (one unique literal) and new_text. Use the smallest replacement. Otherwise identify the specific missing fact. Never repeat a read."
+            "Source inspected. No patch yet. If the target is known, call edit_file now with path, old_text (one unique literal) and new_text. Use the smallest replacement. Otherwise identify the specific missing fact. Reread when the source changes or evidence is missing."
         } else if self.touched || !self.recovery.guidance().is_empty() {
             self.guidance()
         } else {
@@ -134,14 +137,14 @@ impl Work {
         if !note.is_empty()
             && let Value::String(body) = &mut last["content"]
         {
-            body.push_str("\n\n[Atd workspace status] ");
+            body.push_str("\n\n[Piu workspace status] ");
             body.push_str(note.trim());
         }
     }
 
     pub(in crate::engine) fn guidance(&self) -> &'static str {
         if self.alternate && self.missing_commands >= 2 {
-            "\nTwo consecutive Bash attempts exited with code 127. A command may be unavailable. Use the available file tools to inspect source and changes directly. Do not retry variants of the unavailable command."
+            "\nTwo consecutive terminal attempts exited with code 127. A command may be unavailable. Use the available file tools to inspect source and changes directly. Do not retry variants of the unavailable command."
         } else if self.alternate {
             "\nThe duplicate command was blocked. Do not rerun it or rephrase it. Use a dedicated read tool to obtain new evidence or report the blocker."
         } else if !self.recovery.guidance().is_empty() {
@@ -176,6 +179,7 @@ impl Run {
         self
     }
     pub(in crate::engine) fn steer(&mut self, note: &str) {
+        self.code.cancel();
         let mut next = Work::request(note);
         if next.read_only {
             next.implementation = false;
@@ -195,8 +199,8 @@ impl Run {
     pub(super) fn redirect(&mut self, name: &str, tools: &[Value]) -> bool {
         if self.work.redirected
             || !self.work.implementation
-            || !matches!(name, "bash" | "powershell")
-            || !tools.iter().any(|t| label(t) == "search_text")
+            || !matches!(name, "run_terminal" | "bash" | "powershell")
+            || !tools.iter().any(|t| label(t) == "grep")
         {
             return false;
         }
@@ -239,7 +243,7 @@ impl Run {
             status(emit, op, "replace", gap)?;
             return Ok(Delivery::Retry);
         }
-        let note = format!("\n\n> Atd 执行记录 · {gap}");
+        let note = format!("\n\n> Piu 执行记录 · {gap}");
         let body = reply["content"].as_str().unwrap_or_default();
         reply["content"] = Value::String(format!("{body}{note}"));
         emit(Event::Delta { text: note })?;

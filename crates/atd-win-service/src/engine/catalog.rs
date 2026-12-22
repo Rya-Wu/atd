@@ -1,5 +1,8 @@
 mod pending;
+mod preferences;
 use super::*;
+use atd_win_contracts::config;
+use preferences::Preferences;
 use rusqlite::OptionalExtension;
 
 pub(super) fn send(s: &Store, emit: &mut Sink<'_>) -> Result<()> {
@@ -16,10 +19,11 @@ pub(super) fn send(s: &Store, emit: &mut Sink<'_>) -> Result<()> {
         .map_err(error)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(error)?;
-    let selected = preference(s, "space")?.unwrap_or_default();
-    let hints = preference(s, "hints")?.as_deref() != Some("off");
+    let selected = selected(s)?.unwrap_or_default();
+    let Preferences { permission, hints } = Preferences::read()?;
     let active = s.history()?;
     let archived = s.conversations(true)?;
+    let message_times = s.message_times(active.iter().chain(&archived).map(|(task, _)| *task))?;
     let mut threads = std::collections::BTreeMap::new();
     let mut automated = Vec::new();
     let mut origin =
@@ -34,14 +38,23 @@ pub(super) fn send(s: &Store, emit: &mut Sink<'_>) -> Result<()> {
         }
     }
     let pending = pending::summaries(s)?;
-    let spaces =
-        json!({"pending":pending,"permission":permission(s)?,"items":items,"selected":selected,"hints":hints,"threads":threads,"automated":automated}).to_string();
+    let spaces = json!({
+        "pending":pending,"permission":permission,"items":items,"selected":selected,
+        "hints":hints,"threads":threads,"automated":automated,"messageTimes":message_times
+    })
+    .to_string();
     emit(Event::Catalog {
         spaces,
         active,
         archived,
     })
 }
+pub(super) fn branch(s: &Store, id: &str, emit: &mut Sink<'_>) -> Result<()> {
+    let root = Scope::read(s, id)?;
+    let text = tools::branch::current(&s.dir, &root).unwrap_or_default();
+    emit(Event::Info { text })
+}
+
 fn membership(s: &Store, task: Id) -> Result<Option<String>> {
     s.db.query_row(
         "SELECT space FROM task_spaces WHERE task=?",
@@ -52,17 +65,19 @@ fn membership(s: &Store, task: Id) -> Result<Option<String>> {
     .map_err(error)
 }
 
-fn preference(s: &Store, key: &str) -> Result<Option<String>> {
-    s.db.query_row("SELECT value FROM preferences WHERE name=?", [key], |r| {
-        r.get(0)
-    })
+fn selected(s: &Store) -> Result<Option<String>> {
+    s.db.query_row(
+        "SELECT value FROM preferences WHERE name='space'",
+        [],
+        |r| r.get(0),
+    )
     .optional()
     .map_err(error)
 }
-fn set(s: &Store, key: &str, value: &str) -> Result<()> {
+fn select(s: &Store, value: &str) -> Result<()> {
     s.db.execute(
-        "INSERT OR REPLACE INTO preferences VALUES(?,?)",
-        [key, value],
+        "INSERT OR REPLACE INTO preferences VALUES('space',?)",
+        [value],
     )
     .map_err(error)?;
     Ok(())
@@ -83,12 +98,12 @@ pub(super) fn space(
     value: &str,
     emit: &mut Sink<'_>,
 ) -> Result<()> {
+    if operation == "hints" || operation == "mode" && id.is_empty() {
+        preferences::set(operation, value)?;
+        return send(s, emit);
+    }
     let tx = s.db.unchecked_transaction().map_err(error)?;
     match operation {
-        "hints" if matches!(value, "on" | "off") => set(s, "hints", value)?,
-        "mode" if id.is_empty() && matches!(value, "ask" | "auto" | "full") => {
-            set(s, "permission", value)?
-        }
         "add" => {
             let root = Path::new(value);
             if !root.is_absolute() || !root.is_dir() {
@@ -110,22 +125,22 @@ pub(super) fn space(
                 params![key, label(name)?, value],
             )
             .map_err(|_| "目录已存在或无法保存")?;
-            set(s, "space", &key)?;
+            select(s, &key)?;
         }
-        "select" if id.is_empty() => set(s, "space", "")?,
+        "select" if id.is_empty() => select(s, "")?,
         _ => {
             let _: String =
                 s.db.query_row("SELECT name FROM spaces WHERE id=?", [id], |r| r.get(0))
                     .map_err(|_| "找不到工作区")?;
             match operation {
-                "select" => set(s, "space", id)?,
+                "select" => select(s, id)?,
                 "delete" => {
                     s.db.execute("UPDATE task_spaces SET space='' WHERE space=?", [id])
                         .map_err(error)?;
                     s.db.execute("DELETE FROM spaces WHERE id=?", [id])
                         .map_err(error)?;
-                    if preference(s, "space")?.as_deref() == Some(id) {
-                        set(s, "space", "")?;
+                    if selected(s)?.as_deref() == Some(id) {
+                        select(s, "")?;
                     }
                 }
                 "rename" => {
@@ -178,13 +193,6 @@ pub(super) enum Policy {
     Auto,
     Full,
 }
-fn permission(s: &Store) -> Result<Policy> {
-    Ok(match preference(s, "permission")?.as_deref() {
-        Some("full") => Policy::Full,
-        Some("auto") => Policy::Auto,
-        _ => Policy::Ask,
-    })
-}
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(super) struct Scope {
     pub root: Option<PathBuf>,
@@ -204,7 +212,7 @@ impl Scope {
         workspace: String,
         root: Option<String>,
     ) -> Result<Self> {
-        let initial = permission(s)?;
+        let initial = Preferences::read()?.permission;
         if workspace.is_empty() || root.is_some() {
             return Ok(Self {
                 root: root.map(PathBuf::from),
@@ -216,7 +224,7 @@ impl Scope {
         // recently selected project. Check the saved binding on every turn.
         let expected = match membership(s, task)? {
             Some(id) => Some(id),
-            None => preference(s, "space")?,
+            None => selected(s)?,
         };
         if expected.as_deref() != Some(&workspace) {
             return Err("工作区已变更，请刷新后重试".into());
@@ -237,11 +245,14 @@ impl Scope {
         Ok(())
     }
 
-    pub(super) fn prepare(&mut self, s: &Store, task: Id) -> Result<()> {
+    pub(super) fn prepare(&mut self, task: Id) -> Result<()> {
         if self.root.is_none() {
             // Keep generated files away from internal application state and other
             // conversations. No default access to the user's home or project tree.
-            let root = s.dir.with_file_name("AtdWin-Work").join(task.to_string());
+            let root = config::local_dir()
+                .map_err(error)?
+                .with_file_name("AtdWin-Work")
+                .join(task.to_string());
             std::fs::create_dir_all(&root).map_err(error)?;
             self.root = Some(root);
         }
@@ -259,7 +270,7 @@ impl Scope {
         if !self.id.is_empty() && self.root.as_ref() != Some(&Self::read(s, &self.id)?) {
             return Err("工作区目录已变更".into());
         }
-        Ok(permission(s)?.min(self.initial))
+        Ok(Preferences::read()?.permission.min(self.initial))
     }
     pub(super) fn automatic(&self, s: &Store, name: &str) -> Result<bool> {
         Ok(self.policy(s)?.permits(name))
@@ -269,10 +280,7 @@ impl Policy {
     pub(super) fn permits(self, name: &str) -> bool {
         self == Self::Full
             || (self >= Self::Ask
-                && matches!(
-                    name,
-                    "find_files" | "search_text" | "read_file" | "read_tool_page"
-                ))
+                && matches!(name, "find_files" | "grep" | "read_file" | "read_tool_page"))
     }
 }
 pub(super) fn suggest(
@@ -287,8 +295,9 @@ pub(super) fn suggest(
             r.get(0)
         })
         .map_err(error)?;
+    gateway::pin(&s.dir, None)?;
     if revision.to_string() != run
-        || preference(s, "hints")?.as_deref() == Some("off")
+        || !Preferences::read()?.hints
         || s.profile(task)? != profile
         || gateway::conversation_id(&s.dir)? != profile
         || s.pending(task)?.is_some()

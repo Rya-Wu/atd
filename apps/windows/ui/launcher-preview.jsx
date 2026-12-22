@@ -3,17 +3,9 @@ import { Clipboard, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { Button } from './hint-button';
 import { ChatImage } from './chat-image';
 
-export function LauncherPreview({
-  material,
-  image,
-  busy,
-  pasting,
-  removeImage,
-  removeText,
-  onPreview,
-}) {
+export function LauncherPreview({ material, image, busy, remove, onPreview }) {
   const [expanded, expand] = useState(false);
-  const text = material?.text;
+  const text = !image && material?.text;
   const Toggle = expanded ? ChevronUp : ChevronDown;
   return (
     <section className="mx-1 mt-1 grid min-w-0 gap-1 rounded-xl bg-muted px-3 py-2">
@@ -36,7 +28,7 @@ export function LauncherPreview({
               variant="ghost"
               aria-label="移除引用"
               disabled={busy}
-              onClick={removeText}
+              onClick={remove}
             >
               <X />
             </Button>
@@ -60,8 +52,8 @@ export function LauncherPreview({
             className="ml-auto"
             variant="ghost"
             aria-label="移除图片"
-            disabled={busy || pasting}
-            onClick={removeImage}
+            disabled={busy}
+            onClick={remove}
           >
             <X />
           </Button>

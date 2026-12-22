@@ -11,9 +11,17 @@ impl Drop for Watch {
 
 impl Scheduler {
     fn read(&mut self) -> Option<bool> {
-        let file =
-            std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("AtdWin/wake.json");
-        if !file.try_exists().ok()? {
+        use atd_win_contracts::config;
+        let mut data = config::data_dir().ok()?;
+        // Tray-only startup can precede the first service request after an upgrade.
+        if !config::exists(&data).ok()? {
+            let local = config::local_dir().ok()?;
+            if !local.join(config::MIGRATED).try_exists().ok()? {
+                data = local;
+            }
+        }
+        let file = data.join("wake.json");
+        if !config::exists(&file).ok()? {
             *self = Self::default();
             return Some(true);
         }

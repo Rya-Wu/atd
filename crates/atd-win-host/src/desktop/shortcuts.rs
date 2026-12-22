@@ -1,9 +1,8 @@
 use super::*;
 use serde_json::{Value, json};
-use windows_sys::Win32::System::Registry::*;
 
 pub(super) const DEFERRED: u32 = WM_APP + 60;
-const PREF: *const u16 = w!("Shortcuts");
+pub(super) const SNIP: usize = 8495;
 const ACTIONS: [&str; 6] = [
     "launcher",
     "capture",
@@ -79,43 +78,8 @@ fn parse(keys: &Value) -> Option<[Chord; 6]> {
     Some(result)
 }
 
-fn saved() -> Option<Value> {
-    let mut data = [0u8; 1024];
-    let mut len = data.len() as u32;
-    // SAFETY: RegGetValueW is limited to the stack buffer and the expected type.
-    if unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            tray::PREFS,
-            PREF,
-            RRF_RT_REG_BINARY,
-            null_mut(),
-            data.as_mut_ptr().cast(),
-            &mut len,
-        )
-    } != 0
-    {
-        return None;
-    }
-    serde_json::from_slice(&data[..len as usize]).ok()
-}
-
-fn persist(keys: &Value) -> bool {
-    let bytes = keys.to_string();
-    // SAFETY: RegSetKeyValueW copies the UTF-8 bytes before returning.
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            tray::PREFS,
-            PREF,
-            REG_BINARY,
-            bytes.as_ptr().cast(),
-            bytes.len() as u32,
-        ) == 0
-    }
-}
-
 pub(super) struct Bindings {
+    pending_snip: Option<std::time::Instant>,
     keys: Value,
     codes: [Chord; 6],
     ids: [Option<i32>; GLOBAL],
@@ -136,13 +100,16 @@ fn release_except(h: HWND, ids: &[Option<i32>], keep: &[Option<i32>]) {
 }
 impl Bindings {
     pub(super) fn load() -> Self {
-        let keys = saved().filter(|k| parse(k).is_some()).unwrap_or_else(|| {
-            json!({
-                "launcher":"Alt+Space","capture":"Control+Alt+X","selection":"Control+Alt+S",
-                "toggle":"Alt+Enter","new":"Control+N","search":"Control+K"
-            })
-        });
+        let keys = preferences::get("shortcuts")
+            .filter(|k| parse(k).is_some())
+            .unwrap_or_else(|| {
+                json!({
+                    "launcher":"Alt+Space","capture":"Control+Alt+X","selection":"Control+Alt+S",
+                    "toggle":"Alt+Enter","new":"Control+N","search":"Control+K"
+                })
+            });
         Self {
+            pending_snip: None,
             codes: parse(&keys).expect("default shortcuts"),
             keys,
             ids: [None; GLOBAL],
@@ -183,13 +150,14 @@ impl Bindings {
                 return Err("全局快捷键已被占用，原设置已保留。");
             }
         }
-        if !persist(keys) {
+        if !preferences::save("shortcuts", keys.clone()) {
             release_except(h, &next, &self.ids);
             return Err("快捷键保存失败，原设置已保留。");
         }
         release_except(h, &self.ids, &next);
         *self = Self {
             codes,
+            pending_snip: self.pending_snip,
             ids: next,
             keys: keys.clone(),
         };
@@ -237,6 +205,29 @@ impl App {
         );
     }
 
+    pub(super) fn start_snip(&mut self) {
+        let Some(started) = self.shortcuts.pending_snip else {
+            return;
+        };
+        // SAFETY: query only the configured shortcut's modifiers on the UI thread.
+        unsafe {
+            let mods = self.shortcuts.codes[1].0;
+            let held = [
+                (MOD_ALT, VK_MENU),
+                (MOD_CONTROL, VK_CONTROL),
+                (MOD_SHIFT, VK_SHIFT),
+            ]
+            .into_iter()
+            .any(|(flag, key)| mods & flag != 0 && GetAsyncKeyState(key as i32) < 0);
+            if held && started.elapsed() < std::time::Duration::from_millis(250) {
+                return;
+            }
+            KillTimer(self.h, SNIP);
+        }
+        self.shortcuts.pending_snip = None;
+        screen::shortcut(self);
+    }
+
     pub(super) fn hotkey(&mut self, id: u16, l: LPARAM) {
         let code = (
             l as u32 & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN),
@@ -258,7 +249,16 @@ impl App {
         {
             match index {
                 0 => self.toggle(),
-                1 => screen::shortcut(self),
+                1 => {
+                    // Let Windows finish routing the activating chord to the old
+                    // foreground window before the selector takes focus.
+                    self.shortcuts.pending_snip = Some(std::time::Instant::now());
+                    // SAFETY: a window-owned timer, serviced by the outer UI loop.
+                    if unsafe { SetTimer(self.h, SNIP, 15, None) } == 0 {
+                        self.shortcuts.pending_snip = None;
+                        screen::shortcut(self);
+                    }
+                }
                 _ => assist::start(self),
             }
         }

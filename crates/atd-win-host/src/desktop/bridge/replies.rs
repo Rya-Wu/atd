@@ -11,9 +11,6 @@ impl App {
                 }
             }
             Reply::Folders(value) => self.post(value),
-            Reply::ImageHint(revision, text) => {
-                self.post(json!({"type":"imageHint","revision":revision,"text":text}))
-            }
             Reply::End(result) => {
                 let stopped = self
                     .cancel
@@ -41,7 +38,7 @@ impl App {
                         .iter()
                         .map(|(id, name)| (id.to_string(), name))
                         .collect::<Vec<_>>();
-                    self.post(json!({"type":"workspace","entries":rows,"config":json,"bots":bots,"flows":flows,"opacity":opacity::saved(),"clipboard":import::enabled()}));
+                    self.post(json!({"type":"workspace","entries":rows,"config":json,"bots":bots,"flows":flows,"opacity":opacity::saved(),"clipboard":import::enabled(),"recommend":import::recommendations()}));
                     self.web_files();
                 }
                 Event::Catalog {
@@ -68,7 +65,7 @@ impl App {
                         self.post(json!({"type":"approval","description":""}));
                     }
                     if matches!(self.pending, Pending::Sent) {
-                        self.accept_draft(id);
+                        self.accept_draft();
                     }
                     self.post(json!({"type":"task","id":id.to_string()}));
                 }
@@ -81,12 +78,6 @@ impl App {
                         self.approval = Some((approval_id, description.clone()));
                     }
                     self.post(json!({"type":"approval","description":description}));
-                }
-                Event::Finished {
-                    outcome: atd_win_contracts::Outcome::Completed,
-                } if matches!(self.pending, Pending::Sent) => {
-                    self.drafts.retry = None;
-                    self.post(json!(event));
                 }
                 _ => self.post(json!(event)),
             },

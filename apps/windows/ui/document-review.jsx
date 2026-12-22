@@ -4,12 +4,6 @@ import { Check, Copy, PenLine, Square } from 'lucide-react';
 import { Button } from './hint-button';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Spinner } from '@atd/ui/components/spinner';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@atd/ui/components/tooltip';
 import { copyText } from './bridge';
 import { DocumentText } from './markdown';
 
@@ -61,7 +55,7 @@ export function Review({ review, stale, accept, dismiss, revise, stop }) {
   async function copy() {
     try {
       await copyText(after);
-      setStatus('已复制建议');
+      setStatus('');
     } catch {
       setStatus('复制失败，请手动复制');
     }
@@ -90,7 +84,7 @@ export function Review({ review, stale, accept, dismiss, revise, stop }) {
       <ScrollArea className="flex-1" viewportRef={area} gutter="stable">
         <div
           data-revision=""
-          className={review.inline ? 'p-1 wrap-anywhere' : 'whitespace-pre-wrap wrap-anywhere'}
+          className={review.inline ? 'p-1 wrap-anywhere' : 'wrap-anywhere whitespace-pre-wrap'}
         >
           {review.inline ? (
             <DocumentText text={source} mark={{ start, end, replacement }} />
@@ -110,22 +104,15 @@ export function Review({ review, stale, accept, dismiss, revise, stop }) {
             {!stale && before === after && (
               <output className="w-full text-xs text-muted-foreground">内容未变更</output>
             )}
-            <TooltipProvider delayDuration={350}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    aria-label="复制建议"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="mr-auto text-muted-foreground"
-                    onClick={copy}
-                  >
-                    <Copy />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>复制建议</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <Button
+              aria-label="复制建议"
+              size="icon-sm"
+              variant="ghost"
+              className="mr-auto text-muted-foreground"
+              onClick={copy}
+            >
+              <Copy />
+            </Button>
             {!stale && (
               <Button aria-label="调整修改意见" variant="ghost" size="sm" onClick={revise}>
                 <PenLine />

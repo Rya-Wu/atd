@@ -1,6 +1,6 @@
 use super::*;
 mod ocr;
-pub(super) use ocr::{READY, attachment, cancel, finish, hint, quick_text};
+pub(super) use ocr::{READY, attachment, cancel, finish, quick_text};
 
 mod clipboard;
 
@@ -46,7 +46,7 @@ fn snip(app: &mut App, instruction: Option<&str>) {
     };
     if instruction.is_none() {
         match clipboard::copy(app.h, &pixels, width, height) {
-            Ok(()) => import::mark_current(),
+            Ok(version) => import::captured(version),
             Err(e) => {
                 app.open();
                 let text = format!("{} · {e}", tr("Cannot copy screenshot", "截图复制失败"));
@@ -71,6 +71,7 @@ fn snip(app: &mut App, instruction: Option<&str>) {
             if let Some(text) = instruction {
                 app.forward(serde_json::json!({"type":"regionReady","text":text,"image":image}));
             } else {
+                app.drafts.automatic_image = false;
                 app.image = Some(image);
                 app.web_files();
             }
@@ -96,6 +97,7 @@ pub fn choose(app: &mut App, mode: i32) {
     match result {
         Ok(Some(image)) => {
             ocr::cancel(app);
+            app.drafts.automatic_image = false;
             app.image = Some(image);
         }
         Ok(None) => {}
@@ -107,6 +109,7 @@ fn collect(mode: i32, app: &mut App) -> io::Result<Option<String>> {
         return Ok(None);
     };
     if mode == 2 {
+        app.drafts.automatic_image = false;
         app.image = capture::encode(&pixels, width, height).ok();
         ocr::region(app, pixels, width, height);
         return Ok(None);

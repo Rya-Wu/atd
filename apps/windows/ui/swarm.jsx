@@ -42,17 +42,17 @@ const icons = {
   working: LoaderCircle,
 };
 const complete = (j) => ['done', 'skipped', 'error'].includes(j.state);
-export function RunButton({ busy, progress, resumeRun, locked }) {
+export function RunButton({ busy, progress, resumeRun }) {
   if (!busy && progress?.state === 'paused')
     return (
-      <Button variant="secondary" size="sm" disabled={locked} onClick={resumeRun}>
+      <Button variant="secondary" size="sm" onClick={resumeRun}>
         <Play />
         继续任务
       </Button>
     );
   return null;
 }
-export function Swarm({ graph, bots, busy, locked, progress, resumeRun, overview, selectMember }) {
+export function Swarm({ graph, bots, busy, progress, resumeRun, overview, selectMember }) {
   const [history, timeline] = useState(false);
   const [expanded, toggle] = useState(false);
   const [selection, inspect] = useState(null);
@@ -141,7 +141,7 @@ export function Swarm({ graph, bots, busy, locked, progress, resumeRun, overview
           <span className="truncate">{title}</span>
           <span>{!fixed && graph.reviewSkipped && finished ? '未核验' : phaseLabels[phase]}</span>
         </Button>
-        {!finished && <RunButton {...{ busy, progress, resumeRun, locked }} />}
+        {!finished && <RunButton {...{ busy, progress, resumeRun }} />}
         {overview}
       </div>
       {expanded && (

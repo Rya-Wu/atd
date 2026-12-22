@@ -6,7 +6,7 @@ pub(in crate::engine) fn execute(
     s: &Store,
     task: Id,
     op: Id,
-    run: &Run,
+    run: &mut Run,
     call: &mut Value,
     preview: &str,
     emit: &mut Sink<'_>,
@@ -17,25 +17,15 @@ pub(in crate::engine) fn execute(
     }
     let (role, goal) = gateway::agents::input(&args)?;
     let reads = name == "spawn_agent" && args["workspace_read"] == true;
-    let mut worker = Worker {
-        name: role.into(),
-        task: goal.into(),
-        source: String::new(),
-        bot: if name == "spawn_agent" {
-            bot::list(s)?.into_iter().find(|b| b.name == role)
-        } else {
-            None
-        },
-        label: String::new(),
-        state: "working".into(),
-        result: String::new(),
-        activity: vec![],
-        tasks: vec![],
-        guidance: String::new(),
-        revision: 0,
-        history: vec![],
+    let bot = if name == "spawn_agent" {
+        bot::list(s)?.into_iter().find(|b| b.name == role)
+    } else {
+        None
     };
+    let mut worker = Worker::session(role.into(), goal.into(), bot);
+    worker.state = "working".into();
     let id = call["id"].as_str().ok_or("缺少成员标识")?;
+    run.members.check_id(id)?;
     controls::status(emit, op, "running", "")?;
     let mut report = |worker: &Worker| {
         let mut details = activity::details(call, "working");
@@ -77,7 +67,9 @@ pub(in crate::engine) fn execute(
         worker.log("补充要求", "done", "", "已收到，将根据已有结果修订");
         result = report(&worker).and_then(|_| revise(s, &mut worker, reads, &mut report));
     }
+    let session_id = id.to_owned();
     call["atd_steps"] = steps(&worker, op);
+    run.members.remember(session_id, worker);
     result
 }
 
@@ -145,23 +137,11 @@ fn first(
         match update {
             Update::Stage(label) => worker.log(&label, "done", "", ""),
             Update::Summary(text, state) => worker.summary(&text, state),
-            Update::Read(request, respond) => {
-                let (name, params) = arguments(&request)?;
-                let input = params.to_string();
-                worker.log(name, "working", &input, "");
+            Update::Read(requests, respond) => {
+                reads::start(worker, &requests);
                 report(worker)?;
-                let result = read(s, task, run, worker, &request);
-                worker.activity.pop();
-                let output = match result {
-                    Ok(body) => {
-                        worker.log(name, "done", &input, &body);
-                        body
-                    }
-                    Err(error) => {
-                        worker.log(name, "error", &input, &error);
-                        format!("查询未完成：{error}")
-                    }
-                };
+                let outputs = reads::execute(s, task, run, worker, &requests);
+                let output = reads::finish(worker, &requests, outputs);
                 respond.send(output).map_err(|_| "子代理已停止")?;
             }
             Update::Finished(_) => return Err("未预期的子代理结束事件".into()),

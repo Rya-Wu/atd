@@ -106,7 +106,7 @@ impl Window {
             let h = CreateWindowExW(
                 0,
                 class,
-                w!("Atd"),
+                w!("Piu"),
                 WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
                 (area.left + area.right - width) / 2,
                 (area.top + area.bottom - height) / 2,

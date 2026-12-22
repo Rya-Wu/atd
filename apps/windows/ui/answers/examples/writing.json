@@ -1,0 +1,286 @@
+[
+  {
+    "title": "Copy review",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "diff",
+            "text": "Get started",
+            "label": "Start today"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "one",
+          "label": "Version",
+          "options": ["Original", "Revision"]
+        }
+      ],
+      "submit": "Use wording"
+    }
+  },
+  {
+    "title": "Interview notes",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "quote",
+            "text": "I need a faster way to compare.",
+            "label": "Participant"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Themes",
+          "options": ["Speed", "Comparison", "Discovery"]
+        }
+      ],
+      "submit": "Organize findings"
+    }
+  },
+  {
+    "title": "Brief builder",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "steps",
+            "items": [
+              {
+                "label": "Problem",
+                "value": "Audience needs"
+              },
+              {
+                "label": "Outcome",
+                "value": "Success criteria"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "textarea",
+          "label": "Goals"
+        }
+      ],
+      "submit": "Draft brief"
+    }
+  },
+  {
+    "title": "Style palette",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "tags",
+            "items": ["Neutral", "Editorial", "High contrast"]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "color",
+          "label": "Accent"
+        }
+      ],
+      "submit": "Generate palette"
+    }
+  },
+  {
+    "title": "Translation terms",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "glossary",
+            "items": [
+              {
+                "label": "Draft",
+                "value": "Work in progress"
+              },
+              {
+                "label": "Published",
+                "value": "Visible to readers"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "grid",
+          "label": "Preferred terms",
+          "rows": [
+            {
+              "label": "Draft",
+              "value": "Draft"
+            },
+            {
+              "label": "Published",
+              "value": "Live"
+            }
+          ]
+        }
+      ],
+      "submit": "Apply terms"
+    }
+  },
+  {
+    "title": "Newsletter",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "details",
+            "text": "Existing subscribers interested in updates.",
+            "summary": "Audience"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "email",
+          "label": "Reply address"
+        }
+      ],
+      "submit": "Prepare newsletter"
+    }
+  },
+  {
+    "title": "Outline editor",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "accordion",
+            "items": [
+              {
+                "label": "Intro",
+                "value": "Frame the question"
+              },
+              {
+                "label": "Body",
+                "value": "Compare alternatives"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "textarea",
+          "label": "New section"
+        }
+      ],
+      "submit": "Revise outline"
+    }
+  },
+  {
+    "title": "Source curation",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "files",
+            "items": [
+              {
+                "label": "Report",
+                "value": "PDF"
+              },
+              {
+                "label": "Interview",
+                "value": "Transcript"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "url",
+          "label": "Additional source"
+        }
+      ],
+      "submit": "Review sources"
+    }
+  },
+  {
+    "title": "Snippet review",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "code",
+            "text": "display grid",
+            "label": "CSS"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "autocomplete",
+          "label": "Language",
+          "options": ["CSS", "HTML", "JavaScript"]
+        }
+      ],
+      "submit": "Explain snippet"
+    }
+  },
+  {
+    "title": "Reading plan",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "progress",
+            "label": "Chapters read",
+            "value": 40
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "Daily chapters"
+        }
+      ],
+      "submit": "Estimate completion"
+    }
+  }
+]

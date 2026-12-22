@@ -129,7 +129,7 @@ fn details(rule: &Rule) -> Result<Value> {
         "kind": rule.kind, "param": param, "prompt": prompt,"source":rule.source,"time":timing(rule),
         "mentions_only":rule.mentions_only, "weekdays":rule.weekdays,
         "bot":rule.bot.as_ref().map(|b|&b.name),
-        "model":profile["model"], "url":profile["base_url"], "connection":config["selected"]
+        "model":profile["model"], "url":profile["base_url"], "connection":profile.get("gateway").unwrap_or(&config["selected"])
     }))
 }
 
@@ -218,7 +218,16 @@ pub(super) fn dispatch(
     match action {
         PanelAction::List => {}
         PanelAction::Preview { draft } => {
-            let r = draft.resolve(s, op)?;
+            // A single model turn can save several rules. A rule version
+            // must remain unique even when the operation ID is reused.
+            let version =
+                s.db.query_row(
+                    "SELECT MAX(?1, COALESCE(MAX(id), 0) + 1) FROM wake_rules",
+                    [op.get()],
+                    |row| row.get::<_, u64>(0),
+                )
+                .map_err(error)?;
+            let r = draft.resolve(s, Id::new(version).ok_or("任务版本无效")?)?;
             preview = details(&r)?;
             preview["instructions"] = json!(r.bot.as_ref().map(|b| b.instructions(s)).transpose()?);
             preview["replaces"] = json!(current(s, &r.kind)?);

@@ -162,6 +162,16 @@ pub(super) fn failed_effect(s: &Store, task: Id, op: Id, emit: &mut Sink<'_>) ->
     Ok(())
 }
 
+// A signal can arrive while projection and tool schemas are being prepared.
+pub(super) fn waiting(s: &Store, task: Id, op: Id) -> Result<bool> {
+    s.db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM controls WHERE task=? AND operation=?)",
+        params![task.get(), op.get()],
+        |r| r.get(0),
+    )
+    .map_err(error)
+}
+
 pub(super) enum Poll {
     Pause,
     Updated,
@@ -175,6 +185,18 @@ pub(super) fn poll(
     op: Id,
     run: &mut Run,
     close: bool,
+    emit: &mut Sink<'_>,
+) -> Result<Poll> {
+    poll_reply(s, task, op, run, close, None, emit)
+}
+
+pub(super) fn poll_reply(
+    s: &Store,
+    task: Id,
+    op: Id,
+    run: &mut Run,
+    close: bool,
+    mut reply: Option<&Value>,
     emit: &mut Sink<'_>,
 ) -> Result<Poll> {
     let tx = s.write_tx()?;
@@ -207,11 +229,13 @@ pub(super) fn poll(
         }
         match note {
             Cell::Text(note) => {
-                s.write_record(
-                    task,
-                    &json!({"role":"user","content":note,"atd_steer":true}),
-                    op,
-                )?;
+                let mut message = json!({"role":"user","content":note,"atd_steer":true});
+                if let Some(previous) = reply.take() {
+                    run.recap.note(previous);
+                    message["atd_body"] = previous["content"].clone();
+                    message["atd_summary"] = previous["atd_summary"].clone();
+                }
+                s.write_record(task, &message, op)?;
                 if let Some(team) = run.team.as_mut() {
                     team.steer(None, note)?;
                 }
@@ -234,7 +258,6 @@ pub(super) fn poll(
             _ => return Err("无效的补充要求".into()),
         }
         run.calls.clear();
-        run.reset_repetitions();
         updated = true;
     }
     tx.execute(
@@ -243,18 +266,12 @@ pub(super) fn poll(
     )
     .map_err(error)?;
     if updated || pause {
-        run.save(
-            s,
-            task,
-            op,
-            if close || pause {
-                "processing"
-            } else {
-                "running"
-            },
-        )?;
+        run.save(s, task, op, if pause { "processing" } else { "running" })?;
     }
     tx.commit().map_err(error)?;
+    if !applied.is_empty() {
+        message_time(s, op, emit)?;
+    }
     for index in refused {
         emit(Event::Progress {
             run: format!("{op}:worker:{index}"),

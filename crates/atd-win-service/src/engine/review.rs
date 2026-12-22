@@ -1,11 +1,21 @@
 use super::*;
 pub(super) fn arguments(call: &Value) -> Result<(&str, Value)> {
     let f = &call["function"];
-    let name = f["name"].as_str().ok_or("Missing tool name")?;
-    let args: Value =
+    let name = activity::tool_name(f["name"].as_str().ok_or("Missing tool name")?);
+    let mut args: Value =
         serde_json::from_str(f["arguments"].as_str().ok_or("Missing arguments")?).map_err(error)?;
+    if f["name"] == "search_text" && args.get("regex").is_none() && args.is_object() {
+        args["regex"] = json!(false);
+    }
+    management::normalize(name, &mut args)?;
     if !gateway::valid_arguments(name, &args) {
         return Err("Unexpected shell arguments".into());
+    }
+    // Scheduling hints never alter the approved command or its replay identity.
+    if matches!(name, "run_terminal" | "powershell" | "bash")
+        && let Some(obj) = args.as_object_mut()
+    {
+        obj.remove("parallel_key");
     }
     Ok((name, args))
 }
@@ -33,6 +43,12 @@ impl Pending {
     }
 }
 
+// A change to the default model affects model configuration and automation
+// consent. Ordinary tools remain bound to the route that requested them.
+fn needs_current_selection(name: &str, args: &Value) -> bool {
+    management::handles(name) && matches!(args["area"].as_str(), Some("model" | "automation"))
+}
+
 pub(super) fn wait(
     s: &Store,
     task: Id,
@@ -45,8 +61,14 @@ pub(super) fn wait(
     let tx = s.write_tx()?;
     run.save(s, task, op, "waiting")?;
     let team = run.team.is_some();
+    let (name, args) = arguments(&call)?;
+    let binding = if needs_current_selection(name, &args) {
+        gateway::fingerprint(&s.dir)?
+    } else {
+        gateway::approval_binding(&s.dir)?
+    };
     let pending = Pending {
-        revision: Some(gateway::fingerprint(&s.dir)?),
+        revision: Some(binding),
         root: run.scope.root.clone(),
         call: call.clone(),
         preview,
@@ -87,9 +109,16 @@ pub(super) fn decide(
         .run
         .unwrap_or_else(|| Run::new(catalog::Scope::legacy(p.root.clone()), p.bot.clone(), None));
     let allow = matches!(decision, Decision::Once);
-    let team = name == "atd_swarm_source" && run.team.is_some();
-    let valid = gateway::conversation_id(&s.dir).ok() == Some(s.profile(task)?)
-        && gateway::fingerprint(&s.dir).ok() == p.revision;
+    let team = name == "piu_swarm_source" && run.team.is_some();
+    let profile = s.profile(task)?;
+    let valid = p.revision.as_deref().is_some_and(|expected| {
+        if needs_current_selection(name, &args) {
+            gateway::conversation_id(&s.dir).as_ref() == Ok(&profile)
+                && gateway::fingerprint(&s.dir).as_deref() == Ok(expected)
+        } else {
+            gateway::pin_approval(&s.dir, &profile, expected).is_ok()
+        }
+    });
     if allow {
         if !valid {
             return Err("连接已改变，请拒绝并重新发起。".into());
@@ -126,8 +155,11 @@ pub(super) fn decide(
     if team {
         swarm::decision(s, op, &mut run, &args, allow)?;
     } else {
+        let before = management::handles(name)
+            .then(|| gateway::fingerprint(&s.dir))
+            .transpose()?;
         execute(s, task, op, &mut run, &p.call, &p.preview, emit)?;
-        if name == "atd_settings" && management::changed(s, &run, p.revision) {
+        if management::handles(name) && management::changed(s, &run, before) {
             return finish(s, op, management::finish_change(s, task, op, emit));
         }
     }
@@ -138,12 +170,13 @@ pub(super) fn decide(
 // submission turn into a second click or an unconfirmed repeat write.
 pub(super) fn effect(name: &str, args: &Value) -> bool {
     match name {
+        "botflow" => matches!(args["action"].as_str(), Some("save" | "remove")),
         "browser" => !matches!(
             args["action"].as_str(),
             Some("tabs" | "snapshot" | "read" | "screenshot" | "scroll" | "hover" | "switch")
         ),
-        "write_file" | "edit_file" | "office_file" | "mcp_call" | "bash" | "powershell"
-        | "remember" => true,
+        "write_file" | "edit_file" | "office_file" | "mcp_call" | "run_terminal" | "bash"
+        | "powershell" | "remember" | "generate_image" | "edit_image" => true,
         _ => false,
     }
 }
@@ -165,7 +198,7 @@ fn shell_exit(text: &str) -> Option<i32> {
     status.strip_prefix("Exit code: ")?.parse().ok()
 }
 
-fn changed_text(name: &str, args: &Value, preview: &str) -> bool {
+pub(super) fn changed_text(name: &str, args: &Value, preview: &str) -> bool {
     // Change::plan rejects no-op edits. A write can still replace a file with
     // identical bytes. Compare against the exact preview verified by apply(),
     // stripping the known replacement from the end so delimiters in files work.
@@ -200,7 +233,13 @@ pub(super) fn execute(
     let (name, args) = arguments(call)?;
     let read = matches!(
         name,
-        "read_file" | "search_text" | "read_tool_page" | "find_files" | "list_directory"
+        "read_file"
+            | "grep"
+            | "read_tool_page"
+            | "find_files"
+            | "list_directory"
+            | "monitor"
+            | "subagent_output"
     );
     let id = call["id"].as_str().ok_or("Missing tool ID")?;
     let tx = s.write_tx()?;
@@ -232,8 +271,13 @@ pub(super) fn execute(
         "spawn_agent" | "delegate" => {
             swarm::specialist::execute(s, task, op, run, &mut logged_call, preview, emit)
         }
+        "generate_image" | "edit_image" => images::execute(s, task, name, &args, preview),
+        "add_tool" => code::custom::install(s, task, run, &args, preview),
         "remember" => library::remember(s, &args),
-        "atd_settings" => management::execute(s, task, op, &args, preview, emit),
+        _ if swarm::members::handles(name, &args) => run.members.execute(s, name, &args, preview),
+        "botflow" => workflow::execute(s, &args, preview, emit),
+        "mcp_tools" => approval::lookup_mcp(s, task, run, &args, Some(preview)),
+        _ if management::handles(name) => management::execute(s, task, op, &args, preview, emit),
         _ if approval::resource(name, &args) => tools::skill_file(
             s,
             run.bot.as_ref(),
@@ -249,6 +293,7 @@ pub(super) fn execute(
             &args,
             preview,
             task.get(),
+            &mut |text| activity::stage(call, "working", text, emit),
         ),
     };
     // Never replay an ambiguous external effect. A failed read, on the other
@@ -267,6 +312,8 @@ pub(super) fn execute(
     record(s, task, op, run, &logged_call, result, emit)
 }
 
+mod record;
+pub(super) use record::Records;
 pub(super) fn record(
     s: &Store,
     task: Id,
@@ -276,68 +323,15 @@ pub(super) fn record(
     outcome: Result<String>,
     emit: &mut Sink<'_>,
 ) -> Result<()> {
-    let (name, args) = arguments(call)?;
-    let shell = matches!(name, "bash" | "powershell");
-    let exit = if shell {
-        outcome.as_deref().ok().and_then(shell_exit)
-    } else {
-        None
-    };
-    let (state, result) = match outcome {
-        Ok(text) if shell => match exit {
-            Some(0) => ("done", text),
-            Some(_) => {
-                run.command_failed(name, &args);
-                ("error", text)
-            }
-            None => ("error", text),
-        },
-        Ok(text) => ("done", text),
-        Err(reason) => ("error", format!("工具未完成：{reason}")),
-    };
-    if let Some(path) = args["path"].as_str() {
-        if name == "edit_file" && state == "error" {
-            run.failed_edits.insert(path.to_owned());
-        } else if matches!(name, "edit_file" | "write_file") && state == "done" {
-            run.failed_edits.remove(path);
-        }
-    }
-    let mut details = activity::details(call, state);
-    let result = if state == "done"
-        && (name == "attach_image" || name == "browser" && args["action"] == "screenshot")
-    {
-        details["image"] = Value::String(result);
-        "图片已附在当前对话中。".to_string()
-    } else {
-        result
-    };
-    let mut tool_call = call.clone();
-    if let Some(steps) = tool_call
-        .as_object_mut()
-        .and_then(|obj| obj.remove("atd_steps"))
-    {
-        details["steps"] = steps;
-    }
-    let summary = tool_call
-        .as_object_mut()
-        .and_then(|obj| obj.remove("atd_summary"));
-    run.observe_result(name, &args, state, exit, &result);
-    run.record(name, &args, &result);
     let tx = s.write_tx()?;
-    s.write_record(
-        task,
-        &json!({"role":"assistant","content":null,"tool_calls":[tool_call],"atd_summary":summary}),
-        op,
-    )?;
-    let mut record = json!({"role":"tool","tool_call_id":call["id"],"content":result});
-    // Keep binary deliveries out of the text log and model context.
-    if let Some(image) = details.as_object_mut().and_then(|v| v.remove("image")) {
-        record["atd_image"] = image;
-    }
-    record["atd_activity"] = details;
-    s.write_record(task, &record, op)?;
+    let mut records = Records::default();
+    records.append(run, call, outcome)?;
+    let events = records.save(s, task, op)?;
     s.status(op, "active")?;
     run.save(s, task, op, "running")?;
     tx.commit().map_err(error)?;
-    emit(activity::recorded(&record)?)
+    for event in events {
+        emit(event)?;
+    }
+    Ok(())
 }

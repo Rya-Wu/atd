@@ -6,6 +6,8 @@ const PREFIX: &str = "【思考】";
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 pub(super) struct Stream {
+    op: Id,
+    waiting: bool,
     id: String,
     pub text: String,
     summary: String,
@@ -18,6 +20,8 @@ pub(super) struct Stream {
 impl Stream {
     pub fn new(op: Id, method: bool) -> Self {
         Self {
+            op,
+            waiting: false,
             id: format!("summary:{op}:{}", NEXT.fetch_add(1, Ordering::Relaxed)),
             text: String::new(),
             summary: String::new(),
@@ -26,6 +30,30 @@ impl Stream {
             in_line: false,
             method: false,
         }
+    }
+
+    pub fn wait(&mut self, text: &str, emit: &mut Sink<'_>) -> Result<()> {
+        self.waiting = true;
+        controls::status(emit, self.op, "replyProgress", text)
+    }
+
+    // A gateway can report usage before sending any displayable field.
+    pub fn observe_usage(&mut self, sample: &gateway::Metrics, emit: &mut Sink<'_>) -> Result<()> {
+        if sample.has_live_output()
+            && !self.waiting
+            && self.text.trim().is_empty()
+            && self.summary.trim().is_empty()
+        {
+            self.wait("模型正在生成，等待正文", emit)?;
+        }
+        Ok(())
+    }
+
+    fn clear_wait(&mut self, emit: &mut Sink<'_>) -> Result<()> {
+        if std::mem::take(&mut self.waiting) {
+            controls::status(emit, self.op, "replyProgress", "")?;
+        }
+        Ok(())
     }
 
     fn publish(&self, state: &str, emit: &mut Sink<'_>) -> Result<()> {
@@ -40,6 +68,9 @@ impl Stream {
     }
 
     pub fn summary(&mut self, part: &str, emit: &mut Sink<'_>) -> Result<()> {
+        if !part.trim().is_empty() {
+            self.clear_wait(emit)?;
+        }
         let room = 16384usize.saturating_sub(self.summary.len());
         self.summary
             .push_str(&part[..part.floor_char_boundary(room)]);
@@ -81,6 +112,9 @@ impl Stream {
             }
         }
         if !part.is_empty() {
+            if !part.trim().is_empty() {
+                self.clear_wait(emit)?;
+            }
             self.text.push_str(&part);
             emit(Event::Delta { text: part })?;
         }
@@ -88,8 +122,16 @@ impl Stream {
     }
 
     pub fn finish(&mut self, result: &mut Result<Value>, emit: &mut Sink<'_>) -> Result<()> {
+        self.clear_wait(emit)?;
         if let Some(tail) = self.prefix.take() {
             self.delta(tail, emit)?;
+        }
+        // A method line alone is public progress, not an answer to continue.
+        if self.method
+            && self.text.trim().is_empty()
+            && matches!(result, Err(e) if e == gateway::PARTIAL_TEXT)
+        {
+            *result = Err(gateway::OUTPUT_LIMIT.into());
         }
         if let Ok(reply) = result
             && self.method

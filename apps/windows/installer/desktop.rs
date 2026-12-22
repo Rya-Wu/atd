@@ -1,22 +1,18 @@
 use super::payload::{self, HOST, check_path};
-use super::{location, wizard};
+use super::{location, progress::Progress, wizard};
 use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
-    ptr::{null, null_mut},
+    ptr::null_mut,
 };
 use windows::{
     Win32::{System::Com::*, UI::Shell::*},
     core::{HSTRING, Interface},
 };
 use windows_sys::{
-    Win32::{
-        Foundation::*,
-        System::{Registry::*, Threading::CreateMutexW},
-        UI::WindowsAndMessaging::*,
-    },
+    Win32::{Foundation::*, System::Registry::*, UI::WindowsAndMessaging::*},
     core::w,
 };
 
@@ -27,37 +23,9 @@ pub(super) fn dialog(message: &str, flags: u32) -> i32 {
         MessageBoxW(
             null_mut(),
             text.as_ptr(),
-            w!("Atd · 安装程序"),
+            w!("Piu · 安装程序"),
             flags | MB_SETFOREGROUND,
         )
-    }
-}
-
-struct Guard(HANDLE);
-impl Drop for Guard {
-    fn drop(&mut self) {
-        // SAFETY: the guard owns this single non-null handle.
-        unsafe {
-            CloseHandle(self.0);
-        }
-    }
-}
-
-fn exclusive() -> io::Result<Guard> {
-    // SAFETY: same named mutex as the client. A live guard blocks a competing launch.
-    unsafe {
-        let h = CreateMutexW(null(), 0, w!("Local\\Atd.Win.Host"));
-        if h.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let guard = Guard(h);
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "请先右键系统托盘里的 Atd 图标，选择「退出」，再点击重试。",
-            ));
-        }
-        Ok(guard)
     }
 }
 
@@ -65,16 +33,18 @@ fn shortcut(exe: &Path) -> windows::core::Result<()> {
     // SAFETY: Shell allocates the returned path with CoTaskMemAlloc. Interfaces stay on the setup STA.
     unsafe {
         let folder = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_CREATE, None)?;
-        let path = PathBuf::from(folder.to_hstring().to_os_string()).join("Atd.lnk");
+        let path = PathBuf::from(folder.to_hstring().to_os_string()).join("Piu.lnk");
         CoTaskMemFree(Some(folder.0.cast()));
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(&HSTRING::from(exe.as_os_str()))?;
         link.SetWorkingDirectory(&HSTRING::from(exe.parent().unwrap().as_os_str()))?;
         link.cast::<IPersistFile>()?
             .Save(&HSTRING::from(path.as_os_str()), true)?;
-        let old = path.with_file_name("Atd Win.lnk");
-        if old.is_file() && points_to(&old, exe).unwrap_or(false) {
-            let _ = fs::remove_file(old);
+        for name in ["Atd.lnk", "Atd Win.lnk"] {
+            let old = path.with_file_name(name);
+            if old.is_file() && points_to(&old, exe).unwrap_or(false) {
+                let _ = fs::remove_file(old);
+            }
         }
         Ok(())
     }
@@ -105,7 +75,7 @@ fn register(exe: &Path, version: &str) -> io::Result<()> {
         active.join("install.ps1").display()
     );
     for (name, value) in [
-        ("DisplayName", "Atd".to_string()),
+        ("DisplayName", "Piu".to_string()),
         ("DisplayVersion", version.into()),
         ("DisplayIcon", exe.display().to_string()),
         ("InstallLocation", active.display().to_string()),
@@ -151,7 +121,7 @@ fn register_menus(exe: &Path) -> io::Result<()> {
     )?;
     set_string(key, "MultiSelectModel", "Single")?;
     set_string(key, "Icon", &format!(r#""{exe}",0"#))?;
-    set_string(key, "MUIVerb", "Atd")?;
+    set_string(key, "MUIVerb", "Piu")?;
     // The wildcard verb supersedes the old extension-specific registrations.
     for (suffix, extensions) in [
         ("TranslateImage", images.as_slice()),
@@ -174,11 +144,10 @@ fn register_menus(exe: &Path) -> io::Result<()> {
 fn install(
     local: &Path,
     root: &Path,
-    stage: &mut dyn FnMut(&str),
+    stage: &mut dyn FnMut(Progress),
     warnings: &mut Vec<String>,
 ) -> io::Result<PathBuf> {
-    stage("检查程序占用");
-    let _guard = exclusive()?;
+    stage(Progress::step("检查安装位置"));
     location::validate(root, local)?;
     fs::create_dir_all(root)?;
     let lock_path = root.join("install.lock");
@@ -191,11 +160,12 @@ fn install(
         .write(true)
         .share_mode(0)
         .open(lock_path)?;
-    payload::deploy(root, &local.join("AtdWin"), &mut *stage)?;
+    let data = local.join("AtdWin");
+    payload::deploy(root, &data, &location::profile()?, &mut *stage)?;
     let exe = root.join("current").join(HOST);
     let [a, b, c] = payload::version(payload::MANIFEST)?;
 
-    stage("添加开始菜单快捷方式");
+    stage(Progress::step("添加开始菜单快捷方式"));
     // SAFETY: every successful STA initialization has a matching uninitialize.
     let link = unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
@@ -209,15 +179,15 @@ fn install(
     if let Err(e) = link {
         warnings.push(format!("快捷方式创建失败 {e}"))
     }
-    stage("注册卸载入口");
+    stage(Progress::step("注册卸载入口"));
     if let Err(e) = register(&exe, &format!("{a}.{b}.{c}")) {
         warnings.push(format!("卸载入口注册失败 {e}"))
     }
-    stage("添加文件右键菜单");
+    stage(Progress::step("添加文件右键菜单"));
     if let Err(e) = register_menus(&exe) {
         warnings.push(format!("文件右键菜单注册失败 {e}"))
     }
-    stage("连接 Chrome 和 Edge");
+    stage(Progress::step("连接 Chrome 和 Edge"));
     let manifest = root.join("current").join(payload::BROWSER_HOST);
     for vendor in [r"Google\Chrome", r"Microsoft\Edge"] {
         let key = format!(r"Software\{vendor}\NativeMessagingHosts\com.junerdd.atd.windows");
@@ -229,7 +199,7 @@ fn install(
 }
 
 pub fn run() {
-    // SAFETY: the complete installer and all Shell interfaces live on this STA.
+    // SAFETY: the setup window and fallback dialogs live on this STA.
     unsafe {
         if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
             dialog("无法初始化 Windows 安装界面。", MB_ICONERROR);
@@ -272,15 +242,15 @@ fn run_setup() {
     let mut stage = String::new();
     loop {
         let mut warnings = Vec::new();
-        let mut work = |notify: &mut dyn FnMut(&str)| {
+        let mut work = |notify: &mut dyn FnMut(Progress)| {
             install(
                 &local,
                 &root,
                 &mut |name| {
-                    stage = name.into();
+                    stage = name.to_string();
                     notify(name);
                     if let Some(file) = &mut log {
-                        let _ = writeln!(file, "{}  {name}", wizard::timestamp());
+                        let _ = writeln!(file, "{}  {stage}", wizard::timestamp());
                     }
                 },
                 &mut warnings,
@@ -292,7 +262,7 @@ fn run_setup() {
             let progress = wizard::Progress::start(&root).ok();
             work(&mut |name| {
                 if let Some(p) = &progress {
-                    p.stage(name)
+                    p.stage(&name.to_string())
                 }
             })
         };
@@ -311,7 +281,7 @@ fn run_setup() {
                 {
                     if let Some(u) = &ui {
                         u.ask(serde_json::json!({
-                            "title": "无法启动 Atd",
+                            "title": "无法启动 Piu",
                             "sub": "安装已完成。请从开始菜单重新打开应用。",
                             "label": "程序位置",
                             "path": exe.display().to_string(),

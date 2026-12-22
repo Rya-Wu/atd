@@ -15,6 +15,27 @@ const UNSUPPORTED: u32 = FILE_ATTRIBUTE_REPARSE_POINT
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 const INVALID: &str = "请选择支持的本地文件，不支持网络位置、链接和仅联机文件。";
 
+enum Decoder {
+    Native,
+    Web,
+}
+
+fn image_decoder(extension: &str) -> Option<Decoder> {
+    match extension {
+        "gif" | "bmp" | "dib" | "ico" | "tif" | "tiff" | "heic" | "heif" | "jxr" | "wdp"
+        | "dng" | "cr2" | "nef" | "arw" | "rw2" | "orf" => Some(Decoder::Native),
+        "png" | "apng" | "jpg" | "jpeg" | "jfif" | "jpe" | "webp" | "avif" => Some(Decoder::Web),
+        _ => None,
+    }
+}
+
+pub(in crate::desktop) fn is_image(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| image_decoder(&ext.to_ascii_lowercase()).is_some())
+}
+
 pub(super) fn read(input: &str, kind: usize) -> Result<Value, &'static str> {
     let [drive, b':', b'\\', ..] = input.as_bytes() else {
         return Err(INVALID);
@@ -35,34 +56,8 @@ pub(super) fn read(input: &str, kind: usize) -> Result<Value, &'static str> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     let document = matches!(extension.as_str(), "pdf" | "docx" | "xlsx" | "pptx");
-    let native = matches!(
-        extension.as_str(),
-        "gif"
-            | "bmp"
-            | "dib"
-            | "ico"
-            | "tif"
-            | "tiff"
-            | "heic"
-            | "heif"
-            | "jxr"
-            | "wdp"
-            | "dng"
-            | "cr2"
-            | "nef"
-            | "arw"
-            | "rw2"
-            | "orf"
-    );
-    let kind = if native
-        || matches!(
-            extension.as_str(),
-            "png" | "apng" | "jpg" | "jpeg" | "jfif" | "jpe" | "webp" | "avif"
-        ) {
-        IMAGE_PATH
-    } else {
-        kind
-    };
+    let decoder = image_decoder(&extension);
+    let kind = if decoder.is_some() { IMAGE_PATH } else { kind };
     let (limit, too_large) = if kind == IMAGE_PATH {
         (
             atd_win_contracts::MAX_ATTACHMENT as u64,
@@ -118,35 +113,15 @@ pub(super) fn read(input: &str, kind: usize) -> Result<Value, &'static str> {
         return Err(INVALID);
     }
     if kind == TEXT_PATH {
-        let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
-            if !bytes.len().is_multiple_of(2) {
-                return Err("UTF-16 文件不完整。");
-            }
-            let words = bytes[2..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| {
-                    if bytes[0] == 0xff {
-                        u16::from_le_bytes([pair[0], pair[1]])
-                    } else {
-                        u16::from_be_bytes([pair[0], pair[1]])
-                    }
-                })
-                .collect::<Vec<_>>();
-            String::from_utf16(&words).map_err(|_| "无法读取 UTF-16 文本。")?
-        } else {
-            std::str::from_utf8(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes))
-                .map_err(|_| "无法直接读取此格式，请使用框选识字或选择 UTF-8 文本。")?
-                .to_owned()
-        };
-        if text.trim().is_empty() || text.contains('\0') {
+        let text = atd_win_contracts::document::decode_text(&bytes, false)
+            .ok_or("无法直接读取此格式，请使用框选识字或选择 UTF-8 文本。")?;
+        if text.trim().is_empty() {
             return Err("文件为空或包含非文本内容。");
         }
         return Ok(json!({"type":"selectionMenu","text":text,"name":name}));
     }
     let mut multiple = false;
-    let mime = if native {
+    let mime = if matches!(decoder, Some(Decoder::Native)) {
         (bytes, multiple) = super::decode::first_frame(&bytes)?;
         "image/png"
     } else {

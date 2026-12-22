@@ -105,11 +105,6 @@ export function Rules({ flow, node, update }) {
           onChange={(v) => update((d) => (d.match = v))}
         />
       </div>
-      <p className="text-xs text-muted-foreground">
-        {node.match === 'first'
-          ? '从上到下判断，命中即停止。调整优先级会保留原来的出口位置和连线。'
-          : '独立判断每条规则，同时执行所有命中路径。'}
-      </p>
       {node.rules.map((r, i) => {
         const edit = (action) => update((d) => action(d.rules[i]));
         return (

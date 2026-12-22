@@ -8,7 +8,7 @@ use std::path::Path;
 pub fn spawn_schema() -> Value {
     json!({"type":"function","function":{
         "name":"spawn_agent",
-        "description":"Run an independent specialist on a self-contained task. Choose a specific role and supply only the material needed. No shared chat or memory. Set workspace_read only if the specialist needs to inspect the workspace.",
+        "description":"Run an independent specialist on a self-contained task. Choose a specific role and supply only the material needed. No shared chat or memory. Use monitor for member ids, send_message for follow-ups and subagent_output for results. Set workspace_read only if the specialist needs to inspect the workspace.",
         "parameters":{"type":"object","properties":{
             "role":{"type":"string","maxLength":64},
             "task":{"type":"string","maxLength":8192},

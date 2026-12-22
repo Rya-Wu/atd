@@ -1,6 +1,8 @@
 //! Windows pipe protocol. Each direction starts with one Hello. Close the
 //! transport on any framing or protocol error; never resync on untrusted bytes.
 #[cfg(windows)]
+pub mod config;
+#[cfg(windows)]
 pub mod document;
 mod messages;
 pub use messages::*;

@@ -1,4 +1,4 @@
-use super::super::{OUTPUT_LIMIT, PARTIAL_TEXT, Profile, Result, response};
+use super::super::{OUTPUT_LIMIT, PARTIAL_TEXT, Profile, Result, TOOL_LIMIT, response};
 use serde_json::json;
 
 // Only exercise a synthetic function. No real operation is dispatched, even
@@ -14,7 +14,7 @@ fn roundtrip(profile: &Profile, local: bool, key: Option<&str>, stream: bool) ->
         key,
         std::slice::from_ref(&ask),
         &tools,
-        stream,
+        response::Transport::Probe(stream),
         &mut |_| {},
     )?;
     if let Some(message) = reply.as_object_mut() {
@@ -31,7 +31,7 @@ fn roundtrip(profile: &Profile, local: bool, key: Option<&str>, stream: bool) ->
         key,
         &[ask, reply, result],
         &tools,
-        stream,
+        response::Transport::Probe(stream),
         &mut |_| {},
     )?;
     if answer["tool_calls"].is_array()
@@ -65,6 +65,7 @@ pub(super) fn tools(
                             || e.contains("HTTP 400")
                             || e.contains("HTTP 422")
                             || e == OUTPUT_LIMIT
+                            || e == TOOL_LIMIT
                             || e == PARTIAL_TEXT) =>
                 {
                     disable = true;

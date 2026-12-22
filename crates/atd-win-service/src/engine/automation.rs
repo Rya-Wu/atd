@@ -9,7 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const HELP: &str = "自动化 / Automation · 高级命令 / Advanced commands\r\n每隔分钟 / Interval: automation every 30 Hello\r\n空闲分钟 / Idle: automation idle 10 Hello\r\n目录变化 / Changes: automation watch C:\\Work | Hello\r\n对话完成后 / After chat: automation after Hello\r\n关闭全部 / Remove all: automation off\r\n每种限一项，仅在 Atd 运行时生效。仅发送指定文本，不读取文件。\r\nOne per type while Atd runs. Sends only the specified text, no file contents.";
+const HELP: &str = "自动化 / Automation · 高级命令 / Advanced commands\r\n每隔分钟 / Interval: automation every 30 Hello\r\n空闲分钟 / Idle: automation idle 10 Hello\r\n目录变化 / Changes: automation watch C:\\Work | Hello\r\n对话完成后 / After chat: automation after Hello\r\n关闭全部 / Remove all: automation off\r\n每种限一项，仅在 Piu 运行时生效。仅发送指定文本，不读取文件。\r\nOne per type while Piu runs. Sends only the specified text, no file contents.";
 
 #[derive(Serialize, Deserialize, PartialEq)]
 struct Rule {
@@ -69,9 +69,9 @@ fn rule(s: &Store, id: Id, command: &str) -> Result<Rule> {
                 .ok_or("无法读取目录")?;
             if !canonical.is_dir()
                 || !local(path)
-                || canonical.starts_with(std::fs::canonicalize(&s.dir).map_err(error)?)
+                || tools::files::public_file(Path::new(path), &s.dir).is_err()
             {
-                return Err("请选择 AtdWin 数据目录以外的本地文件夹".into());
+                return Err("请选择 Piu 配置和数据目录以外的本地文件夹".into());
             }
             (0, path.to_owned(), prompt.trim())
         }
@@ -262,9 +262,7 @@ pub(super) fn dispatch(
                 text: "automation_idle".into(),
             });
         }
-        emit(Event::History {
-            entries: s.history()?,
-        })?;
+        catalog::send(s, emit)?;
         return result.map(drop);
     }
     // A failed scheduler hand-off must not silently activate a rule.

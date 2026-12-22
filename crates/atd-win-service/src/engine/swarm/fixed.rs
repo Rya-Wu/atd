@@ -267,7 +267,7 @@ pub(super) fn advance(
             }
             t.workers[i].state = "approval".into();
             t.graph(s, task, "waiting", emit)?;
-            let call = json!({"id":op.to_string(),"function":{"name":"atd_swarm_source","arguments":json!({"index":i}).to_string()}});
+            let call = json!({"id":op.to_string(),"function":{"name":"piu_swarm_source","arguments":json!({"index":i}).to_string()}});
             return review::wait(s, task, op, run.clone(), call, preview, emit).map(Some);
         }
         if plan.ports.iter().any(Option::is_none) {

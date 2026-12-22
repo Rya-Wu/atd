@@ -6,7 +6,7 @@ import { inputFile } from './preview-files';
 import { Reference } from './reference';
 import { wholeText } from './reference-text';
 import { BotAvatar } from './bot-avatar';
-import { Activity, TurnActivity, DocumentCard } from './activity';
+import { TurnActivity, DocumentCard } from './activity';
 import { turnActivities, fencedDocument, turnAttachments } from './activity-state';
 import { Swarm, RunButton } from './swarm';
 import { copyText as copyAndMark } from './bridge';
@@ -20,20 +20,28 @@ import { Fragment, memo, useState, useRef } from 'react';
 import { Button } from './hint-button';
 import { Item, ItemContent, ItemTitle, ItemActions } from '@atd/ui/components/item';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
-import { Empty, EmptyHeader, EmptyTitle, EmptyContent } from '@atd/ui/components/empty';
+import { Empty, EmptyHeader, EmptyTitle } from '@atd/ui/components/empty';
 import { Spinner } from '@atd/ui/components/spinner';
-import { Check, Copy, PanelLeftOpen } from 'lucide-react';
+import { Brain, Check, Copy } from 'lucide-react';
 import { MessageImages } from './chat-image';
-import { RichText } from './markdown';
-import logo from '../assets/icon-128.png';
+import { ChatAnswer } from './answers/answer';
+import logo from '../brand/128.png';
 
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'medium',
   hour12: false,
 });
-const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
-  const timestamp = m.at ? dateTime.format(m.at * 1000) : undefined;
+const Turn = memo(function Turn({
+  message: m,
+  notice,
+  index,
+  viewAttachment,
+  continuation,
+  checking,
+}) {
+  const at = m.finishedAt ?? m.at;
+  const timestamp = at ? dateTime.format(at * 1000) : undefined;
   const [copied, copy] = useState(false);
   async function copyText() {
     try {
@@ -60,11 +68,7 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
     const reference = m.material || (m.text.length > 1024 ? m.text : '');
     const question = m.material || !reference ? m.text : '';
     return (
-      <div
-        title={timestamp}
-        data-turn={index}
-        className="group/turn flex min-w-0 flex-col items-end gap-2"
-      >
+      <div data-turn={index} className="group/turn flex min-w-0 flex-col items-end gap-2">
         <MessageImages pictures={m.pictures} user />
         {reference && (
           <div className="w-full max-w-sm">
@@ -81,23 +85,15 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
                 className="max-w-full font-normal"
                 onClick={() => viewAttachment(inputFile(m, index))}
               >
-                <span className="truncate" title={ref}>
-                  {ref}
-                </span>
+                <span className="truncate">{ref}</span>
               </Button>
             ))}
           </div>
         )}
         <div className="flex w-full min-w-0 items-center justify-end gap-1">
-          {timestamp && (
-            <time className="hidden shrink-0 text-xs text-muted-foreground opacity-0 group-hover/turn:opacity-100 @2xl:block">
-              {timestamp.slice(-8)}
-            </time>
-          )}
           <Button
             variant="ghost"
             size="icon-xs"
-            title={copied ? '已复制' : '复制提问'}
             aria-label="复制提问"
             onClick={copyText}
             className="shrink-0 text-muted-foreground opacity-0 group-hover/turn:opacity-100 focus-visible:opacity-100"
@@ -110,7 +106,7 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
               size="xs"
               className="w-fit max-w-11/12 px-3 @2xl:max-w-5/6 @2xl:px-4"
             >
-              <span className="text-compact min-w-0 wrap-anywhere whitespace-pre-wrap @2xl:text-sm @2xl:leading-6">
+              <span className="text-reading min-w-0 wrap-anywhere whitespace-pre-wrap @2xl:text-base @2xl:leading-7">
                 <LinkedText>{question}</LinkedText>
               </span>
             </Item>
@@ -120,37 +116,22 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
     );
   }
   const text = m.pictures?.length && m.text === '图片已生成' ? '' : m.text;
-  const document = !m.plain && !m.streaming && fencedDocument(text);
+  const document = !m.plain && !m.streaming && !m.incomplete && fencedDocument(text);
   return (
     <article
-      title={timestamp}
       data-turn={index}
-      className="group/turn grid min-w-0 grid-cols-1 gap-1.5 @2xl:gap-2"
+      data-continuation={continuation || undefined}
+      className="group/turn grid min-w-0 grid-cols-1 gap-1.5 data-continuation:-mt-1.5 @2xl:gap-2 @2xl:data-continuation:-mt-2.5"
     >
-      <div className="text-compact flex min-h-6 min-w-0 items-center gap-2 font-medium @2xl:text-sm">
-        <img alt="" src={logo} className="size-5 shrink-0" />
-        <span>Atd</span>
-        {timestamp && (
-          <time className="shrink-0 text-xs font-normal text-muted-foreground opacity-0 group-hover/turn:opacity-100">
-            {timestamp.slice(-8)}
-          </time>
-        )}
-        {m.streaming && <Spinner className="size-3.5 shrink-0 text-muted-foreground" />}
-        {!m.streaming && text && (
-          <div className="ml-auto flex items-center gap-0.5 text-muted-foreground">
-            <Button
-              variant="ghost"
-
-              size="icon-xs"
-              aria-label="复制消息"
-              title={copied ? '已复制' : '复制消息'}
-              onClick={copyText}
-            >
-              {copied ? <Check /> : <Copy />}
-            </Button>
-          </div>
-        )}
-      </div>
+      {!continuation && (
+        <div className="text-compact flex min-h-6 min-w-0 items-center gap-2 font-medium @2xl:text-sm">
+          <img alt="" src={logo} className="size-5 shrink-0" />
+          <span>Piu</span>
+          {m.streaming && !checking && (
+            <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+        </div>
+      )}
       {document ? (
         <DocumentCard document={document} openDocument={viewAttachment} />
       ) : m.plain ? (
@@ -158,16 +139,26 @@ const Turn = memo(function Turn({ message: m, notice, index, viewAttachment }) {
           <LinkedText>{text}</LinkedText>
         </p>
       ) : (
-        text && <RichText text={text} streaming={m.streaming} />
+        text && <ChatAnswer text={text} streaming={m.streaming} />
       )}
-      {m.stopped && <small className="text-muted-foreground">已停止生成</small>}
+      {m.stopped && <span className="text-xs text-muted-foreground">用户手动停止</span>}
+      {!m.streaming && text && (
+        <div className="flex items-center gap-1 text-muted-foreground opacity-0 group-hover/turn:opacity-100 focus-within:opacity-100">
+          <Button variant="ghost" size="icon-xs" aria-label="复制消息" onClick={copyText}>
+            {copied ? <Check /> : <Copy />}
+          </Button>
+          {timestamp && <time className="text-xs">{timestamp.slice(-8)}</time>}
+        </div>
+      )}
     </article>
   );
 });
 
 export function Transcript({
+  pendingNotes = [],
   runningBot,
   onMainSteer,
+  onMainSend,
   task,
   home,
   lines,
@@ -177,28 +168,22 @@ export function Transcript({
   onRead,
   viewportRef,
   post,
-  workspace,
-  large,
   bot,
   bots,
   viewAttachment,
   notice,
   operation,
   earlier,
-  locked,
-  recovery,
-  restoreFailed,
   progress,
   resumeRun,
 }) {
-  const groups = turnActivities(
+  const { groups, continuations } = turnActivities(
     lines,
-    !recovery && (!!approval || ['send', 'decide', 'resumeRun'].includes(operation)),
+    !!approval || ['send', 'decide', 'resumeRun'].includes(operation),
   );
-  const attachments = turnAttachments(
-    lines,
-    ['send', 'decide', 'resumeRun'].includes(operation) && !recovery,
-  );
+  const tail = lines.at(-1);
+  const liveNote = progress?.replyNote || (tail?.streaming && tail.thought);
+  const attachments = turnAttachments(lines, ['send', 'decide', 'resumeRun'].includes(operation));
   const latestGraph = lines.findLast((m) => m.graph)?.graph;
   const activeGraph =
     latestGraph &&
@@ -253,31 +238,30 @@ export function Transcript({
       event.currentTarget.contains(selected.getRangeAt(0).commonAncestorContainer);
     const text = local ? selected.toString().trim() : '';
     const index = event.target.closest('[data-turn]')?.dataset.turn;
-    chosen.current = text || wholeText(lines[index]);
+    const paragraph = event.target.closest('[data-narration]');
+    const process = paragraph?.closest('[data-process]');
+    const narration =
+      process && groups.get(Number(process.dataset.process))?.steps[paragraph.dataset.narration];
+    chosen.current = text || narration?.output || wholeText(lines[index]);
     setWhole(!text);
     if (!chosen.current) event.preventDefault();
   }
   if (home)
     return (
       <Empty className="min-h-0 flex-1 gap-3 overflow-hidden p-2">
-        <EmptyHeader className="max-w-full flex-row">
+        <EmptyHeader className="max-w-full gap-3">
           {bot.id ? (
             <BotAvatar bot={bot} className="size-8" />
           ) : (
-            <img alt="" src={logo} className="size-8 shrink-0" />
+            <img alt="" src={logo} className="size-12 shrink-0" />
           )}
-          <EmptyTitle className="truncate text-lg font-semibold" title={bot.name}>
-            {bot.id ? bot.name : 'Atd'}
+          <EmptyTitle
+            className="truncate text-xl font-semibold tracking-tight @lg:text-2xl"
+            title={bot.id ? bot.name : undefined}
+          >
+            {bot.id ? bot.name : '有什么可以帮你？'}
           </EmptyTitle>
         </EmptyHeader>
-        {!large && (
-          <EmptyContent className="text-muted-foreground">
-            <Button variant="ghost" size="sm" onClick={() => workspace(true)}>
-              <PanelLeftOpen />
-              工作台
-            </Button>
-          </EmptyContent>
-        )}
       </Empty>
     );
   return (
@@ -293,7 +277,8 @@ export function Transcript({
         <ContextMenuTrigger asChild className="select-text" onContextMenu={capture}>
           <div
             data-reading=""
-            className="text-compact mx-auto flex max-w-3xl min-w-0 flex-col gap-4 px-4 py-2 @2xl:gap-5 @2xl:px-6 @2xl:py-5 @2xl:text-sm @2xl:leading-6"
+            aria-busy={operation === 'open'}
+            className="text-reading mx-auto flex max-w-3xl min-w-0 flex-col gap-4 px-4 py-2 @2xl:gap-5 @2xl:px-6 @2xl:py-5 @2xl:text-base @2xl:leading-7"
           >
             {earlier && (
               <Button
@@ -325,32 +310,29 @@ export function Transcript({
                         return true;
                       },
                       busy,
-                      locked,
                       progress: message.graph === activeGraph ? progress : null,
                       post,
                       resumeRun,
                     }}
                   />
-                ) : groups.has(i) ? (
+                ) : message.steps ? (
                   groups.get(i) && (
                     <TurnActivity
-                      key={groups.get(i).status ? 'active' : 'finished'}
+                      key={task + ':' + i}
+                      index={i}
                       overview={overview(i)}
                       {...groups.get(i)}
                       bots={bots}
                     />
                   )
-                ) : message.steps ? (
-                  <>
-                    {overview(i)}
-                    <Activity key={i} steps={message.steps} bots={bots} />
-                  </>
                 ) : (
                   <Turn
                     viewAttachment={viewAttachment}
                     index={i}
-                    key={i}
+                    key={task + ':' + i}
                     message={message}
+                    checking={message.streaming && liveNote}
+                    continuation={continuations.has(i)}
                     notice={notice}
                   />
                 )}
@@ -363,51 +345,51 @@ export function Transcript({
                 ))}
               </Fragment>
             ))}
-            {recovery && (
-              <Item variant="outline" size="xs" className="gap-2">
-                <ItemContent className="min-w-0">
-                  <ItemTitle>未完成回复</ItemTitle>
-                  <p role="alert" className="text-xs leading-5 wrap-anywhere text-destructive">
-                    {recovery.reason}
-                  </p>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy || !!approval}
-                    onClick={restoreFailed}
-                  >
-                    恢复草稿
-                  </Button>
-                </ItemActions>
-              </Item>
+            {busy && liveNote && (
+              <output className="reply-action text-compact -mt-1.5 flex min-w-0 items-center gap-1.5 text-muted-foreground @2xl:-mt-2.5 @2xl:text-sm">
+                <Brain className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{liveNote}</span>
+              </output>
+            )}
+            {pendingNotes.length > 0 && (
+              <div className="grid justify-items-end gap-1">
+                {pendingNotes.map((text, i) => (
+                  <Item key={i} variant="muted" size="xs" className="w-fit max-w-5/6 px-3">
+                    <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{text}</span>
+                  </Item>
+                ))}
+                <output className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Spinner className="size-3.5" />
+                  正在引导模型
+                </output>
+              </div>
             )}
             {!activeGraph && (
-              <div className="self-start">
-                <RunButton {...{ busy, progress, post, resumeRun, locked }} />
+              <div className="self-start empty:hidden">
+                <RunButton {...{ busy, progress, post, resumeRun }} />
               </div>
             )}
             {busy &&
               !activeGraph &&
-              !lines.at(-1)?.streaming &&
-              !lines.at(-1)?.steps?.some((step) => step.state === 'working') && (
-                <output className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Spinner />
-                  {operation === 'sending'
-                    ? '正在发送…'
-                    : operation === 'compact'
-                      ? '正在生成对话摘要…'
-                      : operation === 'open' || operation === 'earlier'
-                        ? '正在打开对话…'
-                        : '等待回复…'}
-                </output>
+              !liveNote &&
+              ['sending', 'send'].includes(operation) &&
+              lines.at(-1)?.role === 'user' && (
+                <div className="flex min-h-7 items-center gap-2 text-sm font-medium">
+                  <img src={logo} alt="" className="size-5 shrink-0" />
+                  Piu
+                  <Spinner className="size-3.5 text-muted-foreground" />
+                </div>
               )}
+            {busy && ['compact', 'earlier'].includes(operation) && (
+              <output className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Spinner />
+                {operation === 'compact' ? '正在生成对话摘要…' : '正在加载更早消息…'}
+              </output>
+            )}
             <Approval
               {...{
                 approval,
                 busy,
-                locked,
                 request,
                 pending,
                 swarm: activeGraph && !activeGraph.flow,
@@ -433,7 +415,7 @@ export function Transcript({
       {member && (
         <MemberPanel
           key={draftKey}
-          {...{ member, bots, task, progress, post, busy, locked, approval, onMainSteer }}
+          {...{ member, bots, task, progress, post, busy, approval, onMainSteer, onMainSend }}
           note={drafts[draftKey]}
           setNote={(value) => setDrafts((old) => ({ ...old, [draftKey]: value }))}
           close={() => select(null)}
@@ -447,7 +429,7 @@ export function Transcript({
   );
 }
 
-export function Approval({ approval, busy, locked, request, pending, swarm }) {
+export function Approval({ approval, busy, request, pending, swarm }) {
   const retry = pending?.retry || (swarm && pending?.detail);
   if (!approval) return null;
   return (
@@ -455,12 +437,13 @@ export function Approval({ approval, busy, locked, request, pending, swarm }) {
       <ItemContent>
         <ItemTitle>{retry ? '节点执行失败 · 等待重试' : '需要审批'}</ItemTitle>
         <p className="text-sm wrap-anywhere whitespace-pre-wrap">{approval}</p>
+        <p className="text-xs text-muted-foreground">发送新消息将跳过本次审批。</p>
       </ItemContent>
       <ItemActions className="justify-end">
         <Button variant="outline" disabled={busy} onClick={() => request('decide')}>
           {swarm && pending ? '跳过' : pending?.kind === 'bot' ? '拒绝并停止' : '拒绝'}
         </Button>
-        <Button disabled={busy || locked} onClick={() => request('decide', '', { allow: true })}>
+        <Button disabled={busy} onClick={() => request('decide', '', { allow: true })}>
           {retry ? '重试此节点' : '允许一次'}
         </Button>
       </ItemActions>

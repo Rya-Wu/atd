@@ -92,46 +92,6 @@ pub(in crate::desktop) fn cancel(app: &App) {
     }
 }
 
-// Recommendations use Windows OCR only. Never start an external program or
-// send a screenshot to a model without a user action. Keep only the latest job.
-pub(in crate::desktop) fn hint(app: &App, revision: u32, data: String) {
-    static PENDING: Mutex<Option<(u32, String)>> = Mutex::new(None);
-    static ACTIVE: AtomicBool = AtomicBool::new(false);
-    let mut pending = PENDING.lock().unwrap();
-    *pending = Some((revision, data));
-    if ACTIVE.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let sender = app.replies.clone();
-    let window = app.h as usize;
-    std::thread::spawn(move || {
-        while let Some((id, encoded)) = {
-            let mut slot = PENDING.lock().unwrap();
-            if slot.is_none() {
-                ACTIVE.store(false, Ordering::Release);
-            }
-            slot.take()
-        } {
-            let Ok(gray) = Gray::from_png(&encoded) else {
-                continue;
-            };
-            let deadline = Instant::now() + Duration::from_secs(3);
-            if let Ok(text) = native_text(&gray, "auto", deadline, false)
-                && !text.trim().is_empty()
-            {
-                let sample = text.chars().take(1600).collect();
-                if sender.send(Reply::ImageHint(id, sample)).is_err() {
-                    break;
-                }
-                // SAFETY: wake the owner thread without passing a pointer.
-                unsafe {
-                    PostMessageW(window as HWND, RESPONSE, 0, 0);
-                }
-            }
-        }
-    });
-}
-
 pub(in crate::desktop) fn quick_text(encoded: &str) -> Result<String, String> {
     let image = Gray::from_png(encoded)?;
     let text = native_text(

@@ -1,3 +1,4 @@
+use atd_win_contracts::document::decode_text;
 use calamine::{Reader, Xlsx};
 use quick_xml::events::Event;
 use std::{
@@ -209,4 +210,85 @@ pub(super) fn load(path: &Path, file: File) -> Result<String, String> {
             Ok(text.0)
         }
     }
+}
+
+pub(super) fn input_text(file: File, size: u64) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    file.take(MAX_TEXT as u64 + 4)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    let partial = (bytes.len() as u64) < size;
+    if let Some(text) = decode_text(&bytes, partial) {
+        let mut out = Text::default();
+        if out.add(&text) && partial {
+            out.0.push_str("\n[已截取开头部分]");
+        }
+        return Ok(out.0);
+    }
+    let head = &bytes[..bytes.len().min(32)];
+    Ok(format!(
+        "[二进制或未知编码，{size} 字节。仅提供文件头（十六进制），未解析正文。]\n{head:02X?}"
+    ))
+}
+
+pub(super) fn listing(names: &str) -> String {
+    let mut out = Text::default();
+    out.add("[压缩包目录，未读取文件内容]\n");
+    out.add(names);
+    out.0
+}
+
+/// Never unpack to disk or recursively open embedded archives. Both the
+/// amount decompressed and the returned text are bounded independently.
+pub(super) fn archive(file: File) -> Result<String, String> {
+    let mut zip = ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut out = Text::default();
+    out.add(&format!(
+        "[ZIP 共 {} 项。仅预览可读文本，跳过加密文件、链接和二进制内容。]\n",
+        zip.len()
+    ));
+    // List first, so a long README cannot hide every other filename.
+    for i in 0..zip.len() {
+        let entry = zip.by_index_data(i).map_err(|e| e.to_string())?;
+        let name = entry
+            .name()
+            .unwrap_or_else(|_| String::from_utf8_lossy(entry.name_raw()));
+        if !out.add(&format!("{name:?} ({} bytes)\n", entry.size())) {
+            return Ok(out.0);
+        }
+    }
+    let mut remaining = 2 * 1024 * 1024;
+    for i in 0..zip.len() {
+        if remaining == 0 {
+            out.add("\n[其余条目仅列出文件名和大小]");
+            break;
+        }
+        let entry = zip.by_index_data(i).map_err(|e| e.to_string())?;
+        let size = entry.size();
+        if !entry.is_file() || entry.encrypted() || size == 0 {
+            continue;
+        }
+        let Ok(reader) = zip.by_index(i) else {
+            continue;
+        };
+        let name = reader
+            .name()
+            .unwrap_or_else(|_| String::from_utf8_lossy(reader.name_raw()))
+            .into_owned();
+        let mut bytes = Vec::new();
+        let limit = remaining.min(8192).min(size);
+        remaining -= limit;
+        if reader.take(limit).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let partial = size > bytes.len() as u64;
+        if let Some(text) = decode_text(&bytes, partial)
+            && (!out.add(&format!("\n{name:?}\n"))
+                || !out.add(&text)
+                || (partial && !out.add("\n[节选]")))
+        {
+            break;
+        }
+    }
+    Ok(out.0)
 }

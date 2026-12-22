@@ -15,16 +15,22 @@ fn lock_file(path: PathBuf) -> Result<File> {
 // exclusive, but serialize model turns only against the same conversation.
 pub(super) fn acquire(dir: &Path, task: Id, action: &Action) -> Result<(Option<File>, Store)> {
     let gate = lock_file(dir.join("active.lock"))?;
-    let shared = matches!(
+    let metadata = matches!(
         action,
-        Action::Chat { .. }
-            | Action::Open { .. }
-            | Action::Continue { .. }
-            | Action::Decide { .. }
-            | Action::Compact { .. }
-            | Action::Member { .. }
-            | Action::Quick { .. }
-    );
+        Action::ConversationEdit { .. } | Action::Workspace | Action::SelectModel { .. }
+    ) || matches!(action, Action::Space { operation, .. } if operation == "select");
+    let shared = metadata
+        || matches!(
+            action,
+            Action::Chat { .. }
+                | Action::StopTurn { .. }
+                | Action::Open { .. }
+                | Action::Continue { .. }
+                | Action::Decide { .. }
+                | Action::Compact { .. }
+                | Action::Member { .. }
+                | Action::Quick { .. }
+        );
     // A reviewed gateway change uses the same exclusive gate as Settings.
     // Decide resolves a persisted approval, never a tool name supplied by the UI.
     let management = if let Action::Decide {
@@ -43,7 +49,7 @@ pub(super) fn acquire(dir: &Path, task: Id, action: &Action) -> Result<(Option<F
             .map_err(error)?;
         let pending: Pending = serde_json::from_str(&raw).map_err(error)?;
         let (name, args) = arguments(&pending.call)?;
-        name == "atd_settings" && args["area"] == "model" && args["action"] != "list"
+        name == "piu_settings" && args["area"] == "model" && args["action"] != "list"
     } else {
         false
     };
@@ -60,9 +66,33 @@ pub(super) fn acquire(dir: &Path, task: Id, action: &Action) -> Result<(Option<F
             .map_err(|_| "请等待运行中的会话结束后再修改设置")?;
     }
     drop(entry);
+    match action {
+        Action::Chat {
+            expected_config, ..
+        }
+        | Action::Quick {
+            expected_config, ..
+        } => {
+            gateway::pin(dir, Some(expected_config))?;
+        }
+        Action::Continue { .. }
+        | Action::Compact { .. }
+        | Action::Member { .. }
+        | Action::Decide { .. }
+            if !management =>
+        {
+            gateway::pin(dir, None)?
+        }
+        _ => {}
+    }
     let mut store = Store::open(dir)?;
     store.active_gate = Some(gate);
-    if matches!(action, Action::Member { .. }) {
+    if matches!(action, Action::SelectModel { .. }) {
+        let lock = lock_file(dir.join("model-selection.lock"))?;
+        lock.lock().map_err(error)?;
+        return Ok((Some(lock), store));
+    }
+    if metadata || matches!(action, Action::Member { .. }) {
         return Ok((None, store));
     }
     let conversation = if shared {
@@ -113,5 +143,8 @@ pub(super) fn exclusive(s: &Store) -> Result<()> {
         .map_err(|_| "请等待运行中的会话结束后再修改设置")?;
     gate.unlock().map_err(error)?;
     gate.try_lock()
-        .map_err(|_| "请等待运行中的会话结束后再修改设置".into())
+        .map_err(|_| "请等待运行中的会话结束后再修改设置")?;
+    // The caller revalidates its original revision against the live settings
+    // before it can change any connection under the exclusive gate.
+    gateway::unpin()
 }

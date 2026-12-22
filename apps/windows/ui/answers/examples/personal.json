@@ -1,0 +1,296 @@
+[
+  {
+    "title": "Weekend trip",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "schedule",
+            "items": [
+              {
+                "label": "Saturday",
+                "value": "Museum"
+              },
+              {
+                "label": "Sunday",
+                "value": "Walk"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "date",
+          "label": "Departure"
+        }
+      ],
+      "submit": "Adjust itinerary"
+    }
+  },
+  {
+    "title": "Packing list",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "bullets",
+            "items": ["Passport", "Adapter", "Camera"]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Already packed",
+          "options": ["Passport", "Adapter", "Camera"]
+        }
+      ],
+      "submit": "Show remaining items"
+    }
+  },
+  {
+    "title": "Meal planning",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "comparison",
+            "items": [
+              {
+                "label": "Pasta",
+                "value": "20 min"
+              },
+              {
+                "label": "Soup",
+                "value": "35 min"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "select",
+          "label": "Meal",
+          "options": ["Pasta", "Soup"]
+        }
+      ],
+      "submit": "Create shopping list"
+    }
+  },
+  {
+    "title": "Language practice",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "ring",
+            "label": "Weekly goal",
+            "value": 65
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "time",
+          "label": "Practice time"
+        }
+      ],
+      "submit": "Plan revision"
+    }
+  },
+  {
+    "title": "Travel expenses",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "stacked",
+            "label": "Travel expenses",
+            "items": [
+              {
+                "label": "Train",
+                "value": 170
+              },
+              {
+                "label": "Stay",
+                "value": 320
+              },
+              {
+                "label": "Meals",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "Spending ceiling"
+        }
+      ],
+      "submit": "Adjust trip"
+    }
+  },
+  {
+    "title": "Study schedule",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "heatmap",
+            "label": "Study schedule",
+            "items": [
+              {
+                "label": "Mon",
+                "value": 20
+              },
+              {
+                "label": "Tue",
+                "value": 50
+              },
+              {
+                "label": "Wed",
+                "value": 30
+              },
+              {
+                "label": "Thu",
+                "value": 45
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "month",
+          "label": "Study month"
+        }
+      ],
+      "submit": "Build schedule"
+    }
+  },
+  {
+    "title": "Room redesign",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "notice",
+            "text": "Keep the east wall clear.",
+            "label": "Window"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "color",
+          "label": "Wall color"
+        }
+      ],
+      "submit": "Suggest finishes"
+    }
+  },
+  {
+    "title": "Family gathering",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "timeline",
+            "items": [
+              {
+                "time": "Noon",
+                "label": "Welcome"
+              },
+              {
+                "time": "1 pm",
+                "label": "Lunch"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "datetime-local",
+          "label": "Arrival"
+        }
+      ],
+      "submit": "Update invitations"
+    }
+  },
+  {
+    "title": "Photo selection",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "breadcrumb",
+            "items": ["Pictures", "Trips", "Coast"]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Keep",
+          "options": ["Portraits", "Sunsets", "Landscapes"]
+        }
+      ],
+      "submit": "Preview album"
+    }
+  },
+  {
+    "title": "Personal reflection",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "text",
+            "text": "Choose one habit to continue this week."
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "textarea",
+          "label": "Focus"
+        }
+      ],
+      "submit": "Draft next steps"
+    }
+  }
+]

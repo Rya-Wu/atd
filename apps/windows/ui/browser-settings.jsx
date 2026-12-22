@@ -25,7 +25,6 @@ export function BrowserSettings() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">浏览器</h2>
-          <p className="mt-1 text-sm text-muted-foreground">助手随浏览器启动，断开后自动重连。</p>
         </div>
         <Button
           type="button"
@@ -47,13 +46,13 @@ export function BrowserSettings() {
           <Globe className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <b>Atd 浏览器助手</b>
+          <b>Piu 浏览器助手</b>
           <p className="text-xs text-muted-foreground">Chrome / Edge · 所有 Bot 可用</p>
         </div>
         <output
           className={
             state === '已连接'
-              ? 'text-xs font-medium text-emerald-700'
+              ? 'text-xs font-medium text-status-green'
               : 'max-w-1/2 text-xs text-muted-foreground'
           }
         >
@@ -68,7 +67,6 @@ export function BrowserSettings() {
           </span>
           <div className="flex-1">
             <b>安装扩展</b>
-            <p className="text-xs text-muted-foreground">适用于 Chrome 和 Edge</p>
           </div>
           <span className="text-xs group-open:hidden">查看步骤</span>
           <span className="hidden text-xs group-open:inline">收起</span>
@@ -85,7 +83,6 @@ export function BrowserSettings() {
           </Button>
         </div>
       </details>
-      <p className="text-xs text-muted-foreground">如需停止访问，请在浏览器中停用扩展。</p>
     </>
   );
 }

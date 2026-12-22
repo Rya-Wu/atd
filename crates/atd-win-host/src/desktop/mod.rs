@@ -12,7 +12,9 @@ mod import;
 mod paste;
 mod pin;
 mod popup;
+mod preferences;
 mod preview;
+mod prompts;
 mod resize;
 mod resource;
 mod screen;
@@ -52,11 +54,8 @@ const SHELL_EVENT: u32 = WM_APP + 8;
 const TRAY: u32 = WM_APP + 2;
 const RESPONSE: u32 = WM_APP + 3;
 const CLICK: u32 = WM_APP + 4;
-
 const DROP: u32 = WM_APP + 6;
 const CLOSE: u32 = WM_APP + 7;
-
-mod prompts;
 pub use prompts::alert;
 use prompts::{confirm, tr, wide};
 // Keep all mutable state on the message loop's stack. Synchronous window callbacks
@@ -68,14 +67,6 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             WM_COPYDATA => return shell_image::on_copy(h, w, l),
             WM_NCHITTEST => return frame::edges(h, l),
             WM_NCCALCSIZE => return 0,
-            WM_ENTERSIZEMOVE => {
-                resize::begin(h);
-                return 0;
-            }
-            WM_SIZING if !frame::launcher() => {
-                resize::corner(h, w as u32, &mut *(l as *mut RECT));
-                return 1;
-            }
             WM_SYSCOMMAND
                 if frame::launcher() && matches!(w as u32 & 0xfff0, SC_SIZE | SC_MAXIMIZE) =>
             {
@@ -83,6 +74,8 @@ unsafe extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             }
             WM_HOTKEY => shortcuts::DEFERRED,
             WM_CLOSE => CLOSE,
+            WM_SYSCOMMAND if w as u32 & 0xfff0 == SC_MINIMIZE => CLOSE,
+            WM_DRAWITEM | WM_MEASUREITEM if w == 0 && tray::style::render(h, m, l) => return 1,
             SHELL_EVENT => TRAY,
             WM_DPICHANGED => {
                 frame::dpi_changed(h, &*(l as *const RECT));
@@ -120,7 +113,7 @@ struct App {
     archived: Vec<(Id, String)>,
     loaded: bool,
     pending_reveal: web::Reveal,
-    skill_zip: Option<String>,
+    skill_source: Option<String>,
     detection: Option<atd_win_contracts::Detection>,
     deferred: Vec<serde_json::Value>,
     drafts: drafts::Shelf,
@@ -143,7 +136,6 @@ enum Reply {
     Routed(Arc<AtomicBool>, Box<Reply>),
     Query(windows::core::HSTRING),
     Folders(serde_json::Value),
-    ImageHint(u32, String),
     Message(Event),
     End(Result<(), String>),
 }
@@ -166,7 +158,8 @@ pub fn run() -> io::Result<()> {
             CloseHandle(mutex);
             return Ok(());
         }
-        let png = include_bytes!("../../../../packages/ui/src/assets/brands/atd/app-icon.png");
+        preferences::initialize()?;
+        let png = include_bytes!("../../../../apps/windows/brand/32.png");
         let icon =
             CreateIconFromResourceEx(png.as_ptr(), png.len() as u32, 1, 0x00030000, 32, 32, 0);
         let class = WNDCLASSW {
@@ -187,9 +180,9 @@ pub fn run() -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         let h = CreateWindowExW(
-            WS_EX_ACCEPTFILES,
+            WS_EX_ACCEPTFILES | WS_EX_TOOLWINDOW,
             CLASS,
-            w!("Atd"),
+            w!("Piu"),
             WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU,
             0,
             0,
@@ -212,7 +205,7 @@ pub fn run() -> io::Result<()> {
             archived: vec![],
             loaded: false,
             pending_reveal: web::Reveal::Idle,
-            skill_zip: None,
+            skill_source: None,
             detection: None,
             deferred: vec![],
             drafts: drafts::Shelf::default(),
@@ -250,8 +243,13 @@ pub fn run() -> io::Result<()> {
         let mut msg = MSG::default();
         loop {
             app.sync_window();
-            while let Ok(reply) = inbox.try_recv() {
+            // Dispatch queued window commands between replies, even if a model
+            // keeps refilling the inbox. Also recover wakeups consumed by modal loops.
+            if PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE) == 0
+                && let Ok(reply) = inbox.try_recv()
+            {
                 scheduler.receive(&mut app, reply);
+                continue;
             }
             if !scheduler.wait(&mut app) {
                 continue;
@@ -276,7 +274,7 @@ pub fn run() -> io::Result<()> {
                         && matches!(app.pending_reveal, web::Reveal::Quick) =>
                 {
                     app.hide();
-                    app.tray(NIM_MODIFY, Some("输入框未响应，请从托盘打开 Atd。"));
+                    app.tray(NIM_MODIFY, Some("输入框未响应，请从托盘打开 Piu。"));
                 }
                 WM_TIMER if msg.wParam == web::BOOT && app.web.is_some() && !app.loaded => {
                     app.fail("React 启动超时，未收到工作台就绪消息。")
@@ -298,6 +296,7 @@ pub fn run() -> io::Result<()> {
                 selection::READY => selection::finish(&mut app),
                 SHOW => app.open(),
                 import::READY => app.read_clipboard(),
+                WM_TIMER if msg.wParam == shortcuts::SNIP => app.start_snip(),
                 WM_HOTKEY | shortcuts::DEFERRED => app.hotkey(id, msg.lParam),
                 assist::READY => assist::finish(&mut app),
                 screen::READY => screen::finish(&mut app),

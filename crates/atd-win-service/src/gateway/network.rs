@@ -1,9 +1,8 @@
-//! Direct WinHTTP requests only. No proxy discovery, automatic authentication,
+//! Only remote MCP connections use system proxy settings. No automatic authentication,
 //! cookies, redirect following or custom certificate validation callbacks.
 use super::{Profile, Result};
 use std::{
     ffi::c_void,
-    io,
     net::{IpAddr, ToSocketAddrs},
     ptr::{null, null_mut},
 };
@@ -20,32 +19,11 @@ impl Drop for Handle {
     }
 }
 
-fn check(ok: i32) -> Result<()> {
-    if ok != 0 {
-        return Ok(());
-    }
-    let code = io::Error::last_os_error()
-        .raw_os_error()
-        .unwrap_or_default();
-    Err(match code as u32 {
-        ERROR_WINHTTP_TIMEOUT => "连接超时，请检查网关地址和网络。".into(),
-        ERROR_WINHTTP_NAME_NOT_RESOLVED => {
-            "无法解析网关域名，请检查地址、DNS 或公司内网连接。".into()
-        }
-        ERROR_WINHTTP_CANNOT_CONNECT => {
-            "无法直连网关，请检查服务、端口和网络。当前连接不使用系统代理。".into()
-        }
-        ERROR_WINHTTP_CONNECTION_ERROR => "与网关的连接已中断，请检查网络后重试。".into(),
-        ERROR_WINHTTP_SECURE_FAILURE => {
-            "Gateway TLS verification failed. Check the hostname and Windows CA store.".into()
-        }
-        _ => format!("无法连接网关，请检查地址和网络。WinHTTP 错误 {code}"),
-    })
-}
+mod errors;
 
 impl Handle {
-    fn new(raw: *mut c_void) -> Result<Self> {
-        check(i32::from(!raw.is_null()))?;
+    fn new(raw: *mut c_void, mcp: bool) -> Result<Self> {
+        errors::check(i32::from(!raw.is_null()), mcp)?;
         Ok(Self(raw))
     }
 }
@@ -85,7 +63,7 @@ fn endpoint(profile: &Profile, local: bool, resolve: bool) -> Result<Endpoint> {
     };
     // SAFETY: the input stays alive while copying the parsed substrings.
     unsafe {
-        check(WinHttpCrackUrl(input.as_ptr(), 0, 0, &mut parts))?;
+        errors::check(WinHttpCrackUrl(input.as_ptr(), 0, 0, &mut parts), false)?;
     }
     let copy = |ptr: *mut u16, n: u32| -> Result<String> {
         if n == 0 {
@@ -114,18 +92,17 @@ fn endpoint(profile: &Profile, local: bool, resolve: bool) -> Result<Endpoint> {
         host
     };
     let address = host.parse::<IpAddr>().ok();
-    if address.is_some_and(|ip| ip.to_canonical().is_loopback()) {
-        if !secure && !base.starts_with("http://") {
-            return Err("Unsupported scheme".into());
-        }
-    } else {
-        if local || !secure {
-            return Err("远程网关必须使用 HTTPS，并选择内网或公网连接".into());
+    if !secure && !base.starts_with("http://") {
+        return Err("Unsupported scheme".into());
+    }
+    if !address.is_some_and(|ip| ip.to_canonical().is_loopback()) {
+        if local {
+            return Err("当前仅允许本机网关，请检查连接设置".into());
         }
         if !profile.allow_public {
             if let Some(ip) = address {
                 if !intranet(ip) {
-                    return Err("该地址属于公网，请在模型设置中允许公网 HTTPS".into());
+                    return Err("该地址属于公网，请在模型设置中允许公网访问".into());
                 }
             } else if resolve {
                 let mut addresses = (host.as_str(), parts.nPort)
@@ -133,7 +110,7 @@ fn endpoint(profile: &Profile, local: bool, resolve: bool) -> Result<Endpoint> {
                     .map_err(|_| "Gateway DNS lookup failed")?
                     .peekable();
                 if addresses.peek().is_none() || !addresses.all(|a| intranet(a.ip())) {
-                    return Err("该域名解析到公网，请在模型设置中允许公网 HTTPS".into());
+                    return Err("该域名解析到公网，请在模型设置中允许公网访问".into());
                 }
             }
         }
@@ -174,6 +151,18 @@ pub(super) fn round_trip(
 ) -> Result<()> {
     super::check_policy(profile, local)?;
     let endpoint = endpoint(profile, local, true)?;
+    let mcp = session.is_some();
+    let check = |ok| errors::check(ok, mcp);
+    let handle = |raw| Handle::new(raw, mcp);
+    let direct = endpoint
+        .host
+        .parse::<IpAddr>()
+        .is_ok_and(|ip| ip.to_canonical().is_loopback() || intranet(ip) || ip.is_unspecified());
+    let access = if mcp && !direct && endpoint.host.contains('.') {
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+    } else {
+        WINHTTP_ACCESS_TYPE_NO_PROXY
+    };
     let mut headers = String::from("Content-Type: application/json\r\n");
     let secret = match supplied {
         Some(key) if super::vault::valid(key) => Some(key.to_owned()),
@@ -201,13 +190,7 @@ pub(super) fn round_trip(
     // SAFETY: synchronous WinHTTP retains request body until ReceiveResponse.
     // Handles drop in reverse creation order. All wide strings are NUL terminated.
     unsafe {
-        let transport = Handle::new(WinHttpOpen(
-            w!("AtdWin"),
-            WINHTTP_ACCESS_TYPE_NO_PROXY,
-            null(),
-            null(),
-            0,
-        ))?;
+        let transport = handle(WinHttpOpen(w!("AtdWin"), access, null(), null(), 0))?;
         check(WinHttpSetTimeouts(
             transport.0,
             timeout,
@@ -215,13 +198,13 @@ pub(super) fn round_trip(
             timeout,
             timeout,
         ))?;
-        let connection = Handle::new(WinHttpConnect(
+        let connection = handle(WinHttpConnect(
             transport.0,
             server.as_ptr(),
             endpoint.port,
             0,
         ))?;
-        let request = Handle::new(WinHttpOpenRequest(
+        let request = handle(WinHttpOpenRequest(
             connection.0,
             if body.is_empty() {
                 w!("GET")
@@ -273,6 +256,11 @@ pub(super) fn round_trip(
             {
                 return Err(reason.into());
             }
+            if mcp {
+                return Err(format!(
+                    "MCP 服务返回 HTTP {status}，请检查服务地址、路径和访问权限"
+                ));
+            }
             let cause = match status {
                 401 | 403 if route == "models" => "请检查 API 密钥和模型列表访问权限。",
                 401 | 403 => "连接被拒绝，请检查 API 密钥和模型访问权限。",
@@ -293,11 +281,22 @@ pub(super) fn round_trip(
         let mut buffer = [0; 8192];
         let mut total = 0;
         loop {
+            // A fixed-size ReadData can wait for the buffer to fill across
+            // multiple SSE events. Read only what's ready, and let ReadData
+            // (not QueryDataAvailable) confirm EOF.
+            let mut capacity = buffer.len() as u32;
+            if route == "chat/completions" {
+                let mut available = 0;
+                check(WinHttpQueryDataAvailable(request.0, &mut available))?;
+                if available != 0 {
+                    capacity = capacity.min(available);
+                }
+            }
             let mut count = 0;
             check(WinHttpReadData(
                 request.0,
                 buffer.as_mut_ptr().cast(),
-                buffer.len() as u32,
+                capacity,
                 &mut count,
             ))?;
             if count == 0 {

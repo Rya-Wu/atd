@@ -7,14 +7,6 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::Path, time::Instant};
 use vector::Vector;
 
-pub(super) fn schema() -> Value {
-    super::schema(
-        "knowledge",
-        "Index or replace the one local knowledge base from this workspace, search by lexical vector similarity, or clear the index. Use empty query except for search.",
-        json!({"action":{"type":"string","enum":["index","search","clear"]},"query":{"type":"string"}}),
-    )
-}
-
 pub(super) fn preview(dir: &Path, root: &Path, args: &Value) -> Result<String, String> {
     let folder = files::public_file(root, dir)?.open()?;
     if !folder.metadata().map_err(error)?.is_dir() || root.parent().is_none() {

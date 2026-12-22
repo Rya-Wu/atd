@@ -2,6 +2,20 @@
 // The model supplies field values and snapshot references, never JavaScript.
 function inspectPage(operation, target, value, generation) {
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 112);
+  // Older Chromium builds lack checkVisibility or only understand its original options.
+  function visible(el) {
+    if (!el.getClientRects().length || getComputedStyle(el).visibility !== 'visible') return false;
+    if (
+      typeof el.checkVisibility === 'function' &&
+      !el.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+    )
+      return false;
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.opacity === '0' || style.contentVisibility === 'hidden') return false;
+    }
+    return true;
+  }
   if (operation === 'snapshot') {
     const refs = new Map();
     globalThis.atdSnapshot = refs;
@@ -9,12 +23,7 @@ function inspectPage(operation, target, value, generation) {
     const selector =
       'a[href],button,input,textarea,select,summary,[contenteditable=true],[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[role=option],[role=combobox]';
     for (const el of document.querySelectorAll(selector)) {
-      if (
-        !el.getClientRects().length ||
-        !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-        el.type === 'hidden'
-      )
-        continue;
+      if (el.type === 'hidden' || !visible(el)) continue;
       const ref = generation + '-' + (refs.size + 1);
       const role = el.getAttribute('role') || el.type || el.tagName.toLowerCase();
       const name = clean(
@@ -66,7 +75,7 @@ function inspectPage(operation, target, value, generation) {
     );
   }
   const el = globalThis.atdSnapshot?.get(target);
-  if (!el?.isConnected || el.disabled) throw Error('控件已变化，请重新查看网页');
+  if (!el?.isConnected || el.disabled || !visible(el)) throw Error('控件已变化，请重新查看网页');
   if (
     el.matches(
       'input[type=password],input[type=file],[autocomplete*=password],[autocomplete^=cc-],[autocomplete=one-time-code]',
@@ -124,9 +133,19 @@ const keys = {
   Space: 32,
   Backspace: 8,
 };
+// The callback API accepts tab targets on versions before flat sessions.
+export function debuggerCall(method, ...args) {
+  return new Promise((resolve, reject) => {
+    chrome.debugger[method](...args, (result) => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(Error(error.message));
+      else resolve(result);
+    });
+  });
+}
 export async function operate(tabId, args) {
   const { action, target, text } = args;
-  const cdp = (method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+  const cdp = (method, params = {}) => debuggerCall('sendCommand', { tabId }, method, params);
   if (action === 'back' || action === 'forward') {
     const nav = await cdp('Page.getNavigationHistory');
     const next = nav.entries[nav.currentIndex + (action === 'back' ? -1 : 1)];

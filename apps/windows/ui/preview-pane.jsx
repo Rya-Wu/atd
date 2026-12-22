@@ -247,8 +247,8 @@ export function PreviewPane({ file, wide, enlarge, close, canSplit, children }) 
   const html = htmlFile(file);
   const markdown = /\.(md|markdown)$/i.test(file.name);
   return (
-    <section className="flex h-full min-w-0 flex-col bg-background">
-      <header className="flex items-center gap-1 border-b bg-sidebar px-2 py-2">
+    <section className="flex h-full min-w-0 flex-col">
+      <header className="flex items-center gap-1 px-2 py-2">
         <div className="min-w-0 flex-1">
           <FilePicker file={file} />
         </div>

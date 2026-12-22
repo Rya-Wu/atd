@@ -40,6 +40,7 @@ export function Settings({
   selectTab,
   data,
   configure,
+  configuring,
   bots,
   botWork,
   switchBot,
@@ -47,17 +48,21 @@ export function Settings({
   busy,
   listing,
   skills,
+  setSkills,
   servers,
   spaces,
   spaceAction,
   shortcuts,
   clipboard,
   setClipboard,
+  modelRanking,
+  changeRanking,
   hintEnabled,
   setHintEnabled,
 }) {
-  const manage = (cmd, saved) => request('manage', cmd, {}, saved);
-  if (modal === '模型设置') return <Gateway {...{ data, configure, busy, request, fieldClass }} />;
+  const manage = (cmd, saved, options = {}) => request('manage', cmd, options, saved);
+  if (modal === '模型设置')
+    return <Gateway {...{ data, configure, configuring, busy, fieldClass }} />;
   if (modal === 'Bot')
     return (
       <BotSettings
@@ -78,28 +83,12 @@ export function Settings({
     return (
       <div className="divide-y">
         {[
-          [
-            'clipboard-import',
-            '唤起时带入剪贴板',
-            '在本机分析文字和图片，推荐快捷操作。图片识别使用 Windows OCR。点击模型操作或发送后才会上传内容。',
-            clipboard,
-            setClipboard,
-          ],
-          [
-            'reply-hints',
-            '智能回复建议',
-            '对话结束后生成可编辑的建议。按 Tab 填入，按 Esc 忽略。',
-            hintEnabled,
-            setHintEnabled,
-          ],
-        ].map(([id, title, description, on, save]) => (
+          ['clipboard-import', '快捷输入框自动带入剪贴板', clipboard, setClipboard],
+          ['model-ranking', '模型推荐快捷操作', modelRanking, changeRanking],
+          ['reply-hints', '智能回复建议', hintEnabled, setHintEnabled],
+        ].map(([id, title, on, save]) => (
           <label key={id} htmlFor={id} className="flex items-center justify-between gap-4 py-3">
-            <span className="font-medium">
-              {title}
-              <span className="mt-1 block text-xs leading-5 font-normal text-muted-foreground">
-                {description}
-              </span>
-            </span>
+            <span className="font-medium">{title}</span>
             <Switch id={id} checked={on} onCheckedChange={save} disabled={busy} />
           </label>
         ))}
@@ -109,7 +98,7 @@ export function Settings({
   if (modal === '权限')
     return <Permissions {...{ spaces, spaceAction, busy, selectTab, clipboard, setClipboard }} />;
   if (modal === '浏览器') return <BrowserSettings />;
-  if (modal === 'Skills') return <SkillUpload {...{ skills, bots, manage, busy }} />;
+  if (modal === 'Skills') return <SkillUpload {...{ skills, setSkills, bots, manage, busy }} />;
   if (modal === 'MCP') return <McpSettings {...{ manage, busy, grants: servers }} />;
   if (modal === '自动化')
     return <Automation {...{ request, listing, bots, busy, fieldClass, Choice }} />;

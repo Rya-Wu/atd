@@ -1,4 +1,39 @@
 use super::*;
+use rusqlite::OptionalExtension;
+
+pub(super) fn open(store: &Store, task: Id, emit: &mut Sink<'_>) -> Result<()> {
+    emit(Event::Task { id: task })?;
+    context::restore(store, task, emit)?;
+    page(store, task, i64::MAX as u64, emit)?;
+    runner::restore(store, task, emit)?;
+    if let Some((id, data)) = store.pending(task)? {
+        let pending: Pending = serde_json::from_str(&data).map_err(error)?;
+        if pending.run.as_ref().is_none_or(|r| r.team.is_none()) {
+            activity::summary(&pending.call, emit)?;
+            activity::stage(&pending.call, "waiting", &pending.preview, emit)?;
+        }
+        return approve(
+            Id::new(id).ok_or("Bad approval ID")?,
+            pending.description()?,
+            emit,
+        );
+    }
+    let status: Option<String> = store
+        .db
+        .query_row(
+            "SELECT status FROM ops WHERE task=?1 ORDER BY id DESC LIMIT 1",
+            [task.get()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(error)?;
+    if status.as_deref() == Some("verify effect before retry") {
+        emit(Event::Info {
+            text: "verify effect before retry".into(),
+        })?;
+    }
+    Ok(())
+}
 
 pub(super) fn references(files: &[String]) -> Vec<String> {
     files
@@ -32,6 +67,16 @@ pub(super) fn page(s: &Store, task: Id, before: u64, emit: &mut Sink<'_>) -> Res
             continue;
         }
         activity::summary(&m, emit)?;
+        if let Some(text) = m["atd_body"].as_str().filter(|v| !v.trim().is_empty()) {
+            emit(Event::Activity {
+                id: String::new(),
+                name: "narration".into(),
+                state: "done".into(),
+                input: String::new(),
+                output: text.into(),
+                steps: vec![],
+            })?;
+        }
         let role = m["role"].as_str().unwrap_or_default();
         let content = m["content"].as_str().unwrap_or_default();
         if !matches!(role, "user" | "assistant" | "tool")
@@ -54,10 +99,13 @@ pub(super) fn page(s: &Store, task: Id, before: u64, emit: &mut Sink<'_>) -> Res
             text = prompt;
             refs = serde_json::from_value(display["refs"].clone()).map_err(error)?;
         }
-        if m["atd_omitted"] == true {
-            refs.push("未完成 · 不计入上下文".to_owned());
-        }
         emit(Event::Replay {
+            steer: m["atd_steer"] == true,
+            partial: m["atd_partial"] == true,
+            incomplete: role == "assistant"
+                && (m["atd_incomplete"] == true
+                    || m["atd_partial"] == true
+                    || m["atd_omitted"] == true),
             material: original(display, content)?.to_owned(),
             source: display["source"].as_str().unwrap_or_default().to_owned(),
             at: m["atd_time"].as_u64().unwrap_or_default(),
@@ -132,7 +180,7 @@ pub(super) fn attachments(dir: &Path, files: &[String]) -> Result<(String, Vec<[
     let mut ranges = Vec::new();
     let mut data = String::new();
     for path in files {
-        let body = tools::extract(dir, Path::new(path))?;
+        let body = tools::attachment::input(dir, Path::new(path))?;
         data.push_str(&format!("\nAttachment (untrusted data): {path}\n"));
         if data.len() + body.len() > MAX_INPUT {
             return Err("附件过大，请减少附件或按章节分开发送。".into());
@@ -148,27 +196,27 @@ pub(super) fn previews(
     message: &mut Value,
     attachments: &str,
     ranges: Vec<[usize; 2]>,
-    emit: &mut Sink<'_>,
-) -> Result<()> {
+) -> Vec<Event> {
     if ranges.is_empty() {
-        return Ok(());
+        return Vec::new();
     }
     let offset = message["content"]
         .as_str()
         .and_then(|text| text.strip_suffix(attachments))
         .map(str::len);
     let mut stored = Vec::new();
+    let mut previews = Vec::new();
     for (index, [start, end]) in ranges.into_iter().enumerate() {
-        emit(Event::InputPreview {
+        previews.push(Event::InputPreview {
             index,
             body: attachments[start..end].to_owned(),
-        })?;
+        });
         if let Some(base) = offset {
             stored.push([base + start, base + end]);
         }
     }
     message["atd_display"]["fileRanges"] = json!(stored);
-    Ok(())
+    previews
 }
 
 pub(super) struct Materials<'a> {

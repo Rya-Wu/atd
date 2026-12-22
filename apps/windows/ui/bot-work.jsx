@@ -106,10 +106,6 @@ export function BotWork({
               新建协作
             </Button>
           </div>
-          <p className="text-xs leading-5 text-muted-foreground">
-            在画布中指定 Bot 和执行条件，保存后在会话输入 / 选择协作。Git
-            和飞书来源需先在自动化中绑定对应 Bot。
-          </p>
           {flows.map((f) => (
             <div className="flex items-center gap-1 rounded-xl border p-3" key={f.cmd}>
               <GitFork className="mr-1 size-4 shrink-0 text-muted-foreground" />

@@ -1,13 +1,86 @@
-import { useState } from 'react';
-import { Contrast, Minus, PanelLeft, Square, Maximize2, Minimize2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { query } from './bridge';
+import {
+  GitBranch,
+  Contrast,
+  Minus,
+  PanelLeft,
+  Square,
+  Maximize2,
+  Minimize2,
+  X,
+} from 'lucide-react';
 import { Button } from './hint-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@atd/ui/components/popover';
 import { Slider } from '@atd/ui/components/slider';
-import { Separator } from '@atd/ui/components/separator';
+import logo from '../brand/128.png';
+
+export function ResizeHandles({ post }) {
+  return (
+    <div
+      className="window-resize"
+      aria-hidden="true"
+      onPointerDown={(event) => {
+        const direction = event.target.dataset.edge;
+        if (!direction || event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        event.stopPropagation();
+        post('window', 'resize', { direction });
+      }}
+    >
+      {['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map((edge) => (
+        <span key={edge} data-edge={edge} />
+      ))}
+    </div>
+  );
+}
+
+function WorkspaceBranch({ id, task }) {
+  const [name, setName] = useState('');
+  useEffect(() => {
+    let cancel;
+    function refresh() {
+      if (document.hidden || cancel) return;
+      cancel = query('workspaceBranch', id, ({ info, error }) => {
+        cancel = null;
+        setName(error ? '' : info);
+      });
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      cancel?.();
+    };
+  }, [id, task]);
+  return name ? (
+    <span
+      className="ml-2 inline-flex max-w-2/5 min-w-0 shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground"
+      title={'Git 分支 · ' + name}
+    >
+      <GitBranch className="size-3.5 shrink-0" />
+      <bdi className="truncate">{name}</bdi>
+    </span>
+  ) : null;
+}
+
+export function ConversationHeader({ title, workspaceId, task }) {
+  return (
+    <header className="flex h-9 min-w-0 shrink-0 items-center px-4 select-none">
+      <h1 className="truncate text-sm font-medium" title={title}>
+        {title}
+      </h1>
+      {workspaceId && <WorkspaceBranch key={workspaceId} id={workspaceId} task={task} />}
+    </header>
+  );
+}
 
 export function WindowBar({
   post,
-  title,
   large,
   workspace,
   toggleRail,
@@ -46,34 +119,40 @@ export function WindowBar({
     if (commit) tint({ value });
     else setPreview({ origin: background, value });
   };
+  const brand = (
+    <div
+      className="flex h-full shrink-0 items-center gap-2 px-2 text-sm font-semibold text-foreground"
+      onPointerDown={drag}
+      onDoubleClick={() => (large ? command('maximize') : workspace(true))}
+    >
+      <img src={logo} alt="Piu" draggable={false} className="size-5" />
+      <span aria-hidden="true" className="hidden sm:inline">
+        Piu
+      </span>
+    </div>
+  );
   if (!large)
     return (
-      <header className="flex h-9 shrink-0 select-none items-center gap-1 px-2 text-muted-foreground">
+      <header className="flex h-9 shrink-0 items-center gap-1 px-2 text-muted-foreground select-none">
+        {brand}
         <div
-          className="flex h-full min-w-0 flex-1 cursor-move items-center px-2"
+          className="h-full flex-1 cursor-move"
           onPointerDown={drag}
           onDoubleClick={() => workspace(true)}
-        >
-          <span className="truncate text-sm font-medium text-foreground" title={title}>
-            {title}
-          </span>
-        </div>
+        />
         {button(Maximize2, '打开工作台', () => workspace(true))}
         {button(X, '关闭窗口', () => command('hide'))}
       </header>
     );
   return (
-    <header className="flex h-11 shrink-0 select-none items-center gap-0.5 border-b pl-2 text-muted-foreground">
+    <header className="flex h-11 shrink-0 items-center gap-0.5 pl-2 text-muted-foreground select-none">
+      {brand}
       {button(PanelLeft, '切换导航', toggleRail)}
       <div
-        className="flex h-full min-w-0 flex-1 items-center gap-2 px-2"
+        className="h-full flex-1"
         onPointerDown={drag}
         onDoubleClick={() => command('maximize')}
-      >
-        <span className="truncate text-sm font-medium text-foreground" title={title}>
-          {title}
-        </span>
-      </div>
+      />
       <Popover
         onOpenChange={(open) => {
           if (!open) {
@@ -108,12 +187,8 @@ export function WindowBar({
         </PopoverContent>
       </Popover>
       {button(Minimize2, '切换到小窗', () => workspace(false))}
-      <Separator
-        orientation="vertical"
-        className="mx-1 data-vertical:h-4 data-vertical:self-center"
-      />
-      <div className="flex h-full *:h-full *:w-10 *:rounded-none *:focus-visible:ring-inset">
-        {button(Minus, '最小化', () => command('minimize'))}
+      <div className="ml-3 flex h-full *:h-full *:w-10 *:rounded-none *:focus-visible:ring-inset">
+        {button(Minus, '最小化到托盘', () => command('minimize'))}
         {button(Square, '最大化或还原', () => command('maximize'))}
         {button(
           X,

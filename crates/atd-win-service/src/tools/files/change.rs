@@ -57,7 +57,7 @@ fn replace(source: &str, old: &str, new: &str) -> Result<(String, String), Strin
         return Err("Edit exceeds 32 KiB after adapting line endings".into());
     }
     let position=source.find(&old).ok_or(
-        "Edit rejected. The file did not match old_text. Locate the symbol with search_text. Copy just one unique line or substring exactly, then use separate edits for other changes.",
+        "Edit rejected. The file did not match old_text. Locate the symbol with grep. Copy just one unique line or substring exactly, then use separate edits for other changes.",
     )?;
     if old == new || Some(position) != source.rfind(&old) {
         return Err(

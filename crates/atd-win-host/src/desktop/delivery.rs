@@ -52,11 +52,14 @@ impl App {
                 return;
             }
             if let Action::Quick {
+                operation,
                 expected_config,
                 material,
                 image,
                 ..
             } = &mut action
+                && operation != "ocr"
+                && operation != "recommend"
                 && let Some(encoded) = image.as_deref()
                 && let Ok(config) = serde_json::from_str::<serde_json::Value>(expected_config)
                 && let Some(selected) = config["selected"].as_str()
@@ -64,7 +67,9 @@ impl App {
             {
                 match screen::quick_text(encoded) {
                     Ok(text) => {
-                        material.push_str("\n截图的本地 OCR 文字，无法辨认的排版请勿猜测：\n");
+                        if !material.is_empty() {
+                            material.push_str("\n\n");
+                        }
                         material.push_str(&text);
                         *image = None;
                     }

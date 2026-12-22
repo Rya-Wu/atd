@@ -18,8 +18,11 @@ impl App {
         self.archived = archived;
         self.entries = active;
     }
-    // Read-only replies never enter the foreground turn's event stream.
+    // Independent replies never enter the foreground turn's event stream.
     fn query(&self, action: Action, request: u64) {
+        self.query_with_cancel(action, request, Arc::new(AtomicBool::new(false)));
+    }
+    pub(super) fn query_with_cancel(&self, action: Action, request: u64, cancel: Arc<AtomicBool>) {
         let sender = self.replies.clone();
         let window = self.h as usize;
         std::thread::spawn(move || {
@@ -32,9 +35,12 @@ impl App {
                         failed = !matches!(outcome, atd_win_contracts::Outcome::Completed);
                     }
                     Event::Info { text } => info = text,
+                    catalog @ Event::Catalog { .. } => {
+                        let _ = sender.send(Reply::Message(catalog));
+                    }
                     _ => {}
                 },
-                &AtomicBool::new(false),
+                &cancel,
             );
             let error = result.err().or_else(|| failed.then(|| info.clone()));
             let reply = json!({"type":"query","request":request,
@@ -91,11 +97,35 @@ impl App {
         });
     }
     pub(super) fn extra_request(&mut self, op: &str, v: &Value) -> bool {
+        if op == "clearImportedClipboard" {
+            let id = self.drafts.last_quick;
+            if id != 0
+                && v["quick"] == id
+                && !self.materials_locked()
+                && !import::clear_import(self.h, id)
+            {
+                self.notice("系统剪贴板被占用，未能清空");
+            }
+            return true;
+        }
         if matches!(op, "previewWebsite" | "openWebsite") {
             preview::request(self, op, v);
             return true;
         }
         let field = |key: &str| v[key].as_str().unwrap_or_default().to_owned();
+        if op == "selectModel" {
+            if let Some(request) = v["request"].as_u64() {
+                self.query(
+                    Action::SelectModel {
+                        name: field("text"),
+                        connection: field("connection"),
+                        local_only: v["local"].as_bool().unwrap_or(true),
+                    },
+                    request,
+                );
+            }
+            return true;
+        }
         if matches!(op, "steer" | "pause" | "suggest") {
             if let Some(task) = self.task {
                 if op == "suggest" && self.cancel.is_none() && self.approval.is_none() {
@@ -112,6 +142,33 @@ impl App {
                         pause: op == "pause",
                     });
                 }
+            }
+            return true;
+        }
+        if op == "historyEdit" {
+            if let Some(request) = v["request"].as_u64() {
+                if let Some(task) = field("task")
+                    .parse::<Id>()
+                    .ok()
+                    .filter(|id| self.has_entry(*id))
+                {
+                    self.query(
+                        Action::ConversationEdit {
+                            task,
+                            operation: field("text"),
+                            value: field("value"),
+                        },
+                        request,
+                    );
+                } else {
+                    self.post(json!({"type":"query","request":request,"error":"请重新打开会话"}));
+                }
+            }
+            return true;
+        }
+        if op == "workspaceBranch" {
+            if let Some(request) = v["request"].as_u64() {
+                self.query(Action::WorkspaceBranch { id: field("text") }, request);
             }
             return true;
         }
@@ -144,14 +201,19 @@ impl App {
             }
             return true;
         }
-        if matches!(op, "browserStatus" | "mcpList") {
+        if matches!(op, "browserStatus" | "mcpList" | "skillList") {
             if let Some(request) = v["request"].as_u64() {
                 if op == "browserStatus" {
                     self.query(Action::BrowserSettings { disconnect: false }, request);
                 } else {
                     self.query(
                         Action::Library {
-                            command: "mcp list".into(),
+                            command: if op == "skillList" {
+                                "skill list"
+                            } else {
+                                "mcp list"
+                            }
+                            .into(),
                         },
                         request,
                     );
@@ -183,14 +245,11 @@ impl App {
                     .spawn()
             });
             if result.is_err() {
-                self.notice("找不到扩展目录，请使用安装包修复 Atd。");
+                self.notice("找不到扩展目录，请使用安装包修复 Piu。");
             }
             return true;
         }
-        if !matches!(
-            op,
-            "space" | "historyEdit" | "resumeRun" | "browserSettings"
-        ) {
+        if !matches!(op, "space" | "resumeRun" | "browserSettings") {
             return false;
         }
         if self.cancel.is_some() || self.approval.is_some() {
@@ -213,17 +272,6 @@ impl App {
                     operation,
                     id,
                     value,
-                }
-            }
-            "historyEdit" => {
-                let Some(task) = id.parse::<Id>().ok().filter(|id| self.has_entry(*id)) else {
-                    self.web_error("请重新打开会话");
-                    return true;
-                };
-                Action::ConversationEdit {
-                    task,
-                    operation,
-                    value: field("value"),
                 }
             }
             _ => {

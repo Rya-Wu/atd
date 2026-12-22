@@ -46,7 +46,7 @@ impl Scheduler {
         let Some(reply) = app.route_reply(reply, || self.completed_turn()) else {
             return;
         };
-        if matches!(reply, Reply::ImageHint(..) | Reply::Query(_)) {
+        if matches!(reply, Reply::Query(_)) {
             app.web_reply(reply);
             return;
         }
@@ -71,15 +71,7 @@ impl Scheduler {
             return;
         }
         match reply {
-            Reply::Message(Event::History { entries }) => {
-                app.entries = entries;
-                let rows = app
-                    .entries
-                    .iter()
-                    .map(|(id, name)| (id.to_string(), name))
-                    .collect::<Vec<_>>();
-                app.post(serde_json::json!({"type":"automationHistory","entries":rows}));
-            }
+            Reply::Message(Event::Catalog { .. }) => app.web_reply(reply),
             Reply::Message(Event::Info { text }) if text == "automation_idle" => {
                 self.empty = true;
             }

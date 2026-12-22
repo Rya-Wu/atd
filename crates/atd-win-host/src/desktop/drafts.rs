@@ -12,20 +12,28 @@ pub(super) struct Materials {
 pub(super) struct Shelf {
     // Files remain native. A renderer can only refer back to a slot created by this window.
     slots: VecDeque<(u64, Materials)>,
-    pub(super) retry: Option<(Id, Materials)>,
     pub(super) text_only: bool,
     pub(super) detached: bool,
     revision: u32,
+    ranking: Option<Arc<AtomicBool>>,
     pub(super) generation: u64,
     pub(super) opening: Option<Value>,
     pub(super) queued_open: Option<Value>,
     dirty_document: bool,
     pub(super) last_quick: u32,
+    pub(super) automatic_image: bool,
     pub(super) quick_image: Option<String>,
     quick_stash: Option<u64>,
 }
 
 impl App {
+    pub(super) fn remove_image(&mut self) {
+        screen::cancel(self);
+        self.drafts.automatic_image = false;
+        self.image = None;
+        self.web_files();
+    }
+
     pub(super) fn materials_locked(&self) -> bool {
         self.approval.is_some()
             || (self.cancel.is_some()
@@ -56,10 +64,11 @@ impl App {
     pub(super) fn web_files(&mut self) {
         self.drafts.revision = self.drafts.revision.wrapping_add(1);
         self.post(json!({"type":"files","quick":self.drafts.last_quick,"paths":self.files,"image":self.image,
-            "folder":self.root,"revision":self.drafts.revision}));
+            "automatic":self.drafts.automatic_image,"folder":self.root,"revision":self.drafts.revision}));
     }
 
     fn take_materials(&mut self) -> Materials {
+        self.drafts.automatic_image = false;
         Materials {
             paths: std::mem::take(&mut self.files),
             image: self.image.take(),
@@ -71,10 +80,6 @@ impl App {
         self.image = m.image;
         self.root = m.folder;
     }
-    fn empty(&self) -> bool {
-        self.files.is_empty() && self.root.is_none() && self.image.is_none()
-    }
-
     fn generation_changed(&mut self) {
         self.drafts.generation = self.drafts.generation.wrapping_add(1);
     }
@@ -85,7 +90,6 @@ impl App {
         // The approval itself stays in the service and is restored by Open.
         self.approval = None;
         self.task = None;
-        self.drafts.retry = None;
         let outgoing = self.take_materials();
         let mut stash = v["stash"].as_u64();
         if v["quick"].is_number() {
@@ -111,10 +115,10 @@ impl App {
         self.web_files();
     }
 
-    pub(super) fn accept_draft(&mut self, id: Id) {
+    pub(super) fn accept_draft(&mut self) {
         self.generation_changed();
         if !self.drafts.text_only {
-            self.drafts.retry = Some((id, self.take_materials()));
+            self.take_materials();
             self.web_files();
         }
     }
@@ -137,11 +141,48 @@ impl App {
     }
 
     pub(super) fn handle_draft(&mut self, op: &str, text: &str, v: &Value) -> bool {
-        if op == "imageHint" {
-            if v["revision"].as_u64() == Some(self.drafts.revision.into())
-                && let Some(data) = &self.image
+        if op == "removeImage" && v["quick"].is_number() {
+            if v["quick"] == self.drafts.last_quick && !self.materials_locked() {
+                import::mark_current();
+                self.remove_image();
+            } else {
+                self.web_files();
+            }
+            return true;
+        }
+        if matches!(op, "recommendSetting" | "recommend" | "stopRecommend") {
+            if let Some(job) = self.drafts.ranking.take() {
+                job.store(true, Ordering::Release);
+            }
+            if op == "recommendSetting" {
+                if let Some(enabled) = v["enabled"].as_bool()
+                    && !import::save_recommendations(enabled)
+                {
+                    self.notice("未能保存推荐偏好");
+                }
+                self.post(json!({"type":"recommendSetting","enabled":import::recommendations()}));
+            } else if op == "recommend"
+                && import::recommendations()
+                && !self.materials_locked()
+                && frame::launcher()
+                && self.visible_or_opening()
+                && v["revision"].as_u64() == Some(self.drafts.revision.into())
+                && (v["picture"] == true) == self.image.is_some()
+                && let Some(request) = v["request"].as_u64()
+                && let Some(config) = v["config"].as_str()
             {
-                screen::hint(self, self.drafts.revision, data.clone());
+                let cancel = Arc::new(AtomicBool::new(false));
+                self.drafts.ranking = Some(cancel.clone());
+                self.query_with_cancel(
+                    Action::Quick {
+                        operation: "recommend".into(),
+                        expected_config: config.to_owned(),
+                        material: text.chars().take(1600).collect(),
+                        image: self.image.clone(),
+                    },
+                    request,
+                    cancel,
+                );
             }
             return true;
         }
@@ -177,7 +218,7 @@ impl App {
             self.drafts.dirty_document = v["dirty"] == true;
             return true;
         }
-        if !matches!(op, "restoreFailed" | "removeFile" | "paste") {
+        if !matches!(op, "removeFile" | "paste") {
             return false;
         }
         let blocked = self.materials_locked();
@@ -197,6 +238,7 @@ impl App {
                 self.notice("图片无效或超过 4 MB");
                 false
             } else {
+                self.drafts.automatic_image = v["automatic"] == true;
                 self.image = Some(text.to_owned());
                 self.drafts.revision = self.drafts.revision.wrapping_add(1);
                 true
@@ -206,23 +248,7 @@ impl App {
                 self.web_files();
             }
         } else if !blocked {
-            if op == "restoreFailed" {
-                if self.empty()
-                    && v["task"].as_str() == self.task.map(|id| id.to_string()).as_deref()
-                    && self
-                        .drafts
-                        .retry
-                        .as_ref()
-                        .is_some_and(|(id, _)| Some(*id) == self.task)
-                {
-                    if let Some((_, saved)) = self.drafts.retry.take() {
-                        self.restore(saved);
-                        self.post(json!({"type":"restored"}));
-                    }
-                } else {
-                    self.notice("未能恢复之前的附件，请核对后发送。");
-                }
-            } else if v["revision"].as_u64() == Some(self.drafts.revision.into())
+            if v["revision"].as_u64() == Some(self.drafts.revision.into())
                 && let Some(i) = v["index"].as_u64().map(|i| i as usize)
             {
                 if i < self.files.len() {

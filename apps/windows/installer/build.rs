@@ -1,27 +1,7 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
-// ICO accepts PNG frames directly. Package the original app artwork without resampling.
-fn icon() -> Vec<u8> {
-    let mut bytes = vec![0, 0, 1, 0, 5, 0];
-    let mut images = Vec::new();
-    for (size, file) in [
-        (16, "16x16"),
-        (32, "32x32"),
-        (64, "32x32@2x"),
-        (128, "128x128"),
-        (256, "256x256"),
-    ] {
-        let path = format!("../assets/icon_{file}.png");
-        println!("cargo:rerun-if-changed={path}");
-        let image = fs::read(path).expect("Atd icon");
-        bytes.extend([size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
-        bytes.extend((image.len() as u32).to_le_bytes());
-        bytes.extend(((86 + images.len()) as u32).to_le_bytes());
-        images.extend(image);
-    }
-    bytes.extend(images);
-    bytes
-}
+#[path = "../brand/icon.rs"]
+mod brand;
 fn main() {
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
@@ -29,7 +9,7 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=setup.manifest");
     fs::copy("setup.manifest", out.join("setup.manifest")).unwrap();
-    fs::write(out.join("atd.ico"), icon()).unwrap();
+    fs::write(out.join("atd.ico"), brand::icon("../brand")).unwrap();
     let version = env!("CARGO_PKG_VERSION");
     let numbers = version.replace('.', ",");
     fs::write(
@@ -47,8 +27,8 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "Atd Setup"
-   VALUE "ProductName", "Atd"
+   VALUE "FileDescription", "Piu Setup"
+   VALUE "ProductName", "Piu"
    VALUE "ProductVersion", "{version}"
    VALUE "FileVersion", "{version}"
   END

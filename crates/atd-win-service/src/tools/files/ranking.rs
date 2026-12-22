@@ -1,21 +1,19 @@
-use regex_automata::meta::Regex;
+use grep_matcher::Matcher;
+use grep_regex::{RegexMatcher as Regex, RegexMatcherBuilder};
 use serde_json::Value;
 use std::{collections::BinaryHeap, path::Path};
 
 pub(super) fn pattern(args: &Value, query: &str) -> Result<Option<Regex>, String> {
     match args.get("regex") {
-        None | Some(Value::Bool(false)) => Ok(None),
-        Some(Value::Bool(true)) => {
-            let config = Regex::config()
-                .nfa_size_limit(Some(128 * 1024))
-                .hybrid_cache_capacity(1024 * 1024);
-            let regex=Regex::builder().configure(config).build(query)
-                .map_err(|_|"Invalid or oversized regular expression. Use a simpler Rust regex or set regex=false.")?;
-            if regex.is_match("") {
-                return Err("The expression must not match empty text.".into());
-            }
-            Ok(Some(regex))
-        }
+        Some(Value::Bool(false)) => Ok(None),
+        None | Some(Value::Bool(true)) => RegexMatcherBuilder::new()
+            .size_limit(128 * 1024)
+            .dfa_size_limit(1024 * 1024)
+            .build(query)
+            .map(Some)
+            .map_err(|_| {
+                "Invalid or oversized regular expression. Simplify it or set regex=false.".into()
+            }),
         _ => Err("Expected a boolean regex flag".into()),
     }
 }
@@ -39,6 +37,7 @@ pub(super) fn matches_in(
     rel: &str,
     query: &str,
     pattern: Option<&Regex>,
+    context: usize,
     hits: &mut BinaryHeap<Hit>,
 ) -> bool {
     let filename = Path::new(rel)
@@ -62,7 +61,10 @@ pub(super) fn matches_in(
     for (i, (line, haystack)) in text.lines().zip(searchable.lines()).enumerate() {
         let position = match pattern {
             None => haystack.find(query),
-            Some(regex) => regex.find(haystack).map(|m| m.start()),
+            Some(regex) => regex
+                .find(haystack.as_bytes())
+                .expect("infallible ripgrep matcher")
+                .map(|m| haystack.floor_char_boundary(m.start())),
         };
         let Some(pos) = position else {
             continue;
@@ -99,7 +101,7 @@ pub(super) fn matches_in(
             other_file,
             path: rel.to_owned(),
             line: i + 1,
-            snippet: line[a..b].to_owned(),
+            snippet: snippet(text, line, &line[a..b], i, context),
         });
         *index += 1;
         if hits.len() > 50 {
@@ -108,4 +110,37 @@ pub(super) fn matches_in(
         }
     }
     truncated
+}
+
+// Only copy a bounded excerpt around each hit. Find neighbours in the
+// already verified buffer, without indexing or reopening the whole file.
+fn snippet(text: &str, line: &str, hit: &str, index: usize, context: usize) -> String {
+    if context == 0 {
+        return hit.to_owned();
+    }
+    let start = line.as_ptr().addr() - text.as_ptr().addr();
+    let before = text[..start]
+        .lines()
+        .rev()
+        .take(context)
+        .collect::<Vec<_>>();
+    let after = text[start..].lines().skip(1).take(context);
+    let mut result = format!("{hit}\n");
+    let first = index + 1 - before.len();
+    for (i, part) in before
+        .into_iter()
+        .rev()
+        .chain([line])
+        .chain(after)
+        .enumerate()
+    {
+        if first + i == index + 1 {
+            continue;
+        }
+        let end = part.floor_char_boundary(part.len().min(256));
+        let suffix = if end < part.len() { "…" } else { "" };
+        result.push_str(&format!("  {} | {}{suffix}\n", first + i, &part[..end]));
+    }
+    result.pop();
+    result
 }

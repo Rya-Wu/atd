@@ -7,7 +7,6 @@ import {
   ChevronRight,
   LockKeyhole,
   CornerDownRight,
-  Plus,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@atd/ui/components/dialog';
 import { Textarea } from '@atd/ui/components/textarea';
@@ -140,6 +139,8 @@ function Message({ item, member }) {
 
 function Conversation({
   onMainSteer,
+  onMainSend,
+  close,
   member,
   bots,
   task,
@@ -240,20 +241,6 @@ function Conversation({
             任务状态已变化，请确认发送方式。再次点击后发送。
           </output>
         )}
-        {!draft && !disabled && (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="justify-self-start"
-            onClick={() => {
-              write('请列出关键依据和仍待核实的内容');
-              input.current?.focus();
-            }}
-          >
-            <Plus />
-            列出依据和待核实内容
-          </Button>
-        )}
         <div className="grid min-w-0 gap-1 rounded-xl border p-2 focus-within:border-ring">
           <Textarea
             ref={input}
@@ -280,8 +267,23 @@ function Conversation({
                 ? '旧记录缺少会话标识'
                 : canSteer
                   ? '仅引导 ' + member.name + ' · 更新当前任务'
-                  : '独立追问 · 只读，不改变原任务'}
+                  : '只读追问'}
             </span>
+            {!canSteer && onMainSend && (
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={disabled || !draft.trim()}
+                onClick={() => {
+                  if (onMainSend(draft.trim(), contextFor(member))) {
+                    write('');
+                    close();
+                  }
+                }}
+              >
+                在主会话执行
+              </Button>
+            )}
             <Button
               size="icon-sm"
               aria-label={canSteer ? '发送引导' : '发送追问'}
@@ -305,7 +307,6 @@ export function MemberPanel({
   progress,
   post,
   busy,
-  locked,
   approval,
   ...props
 }) {
@@ -314,7 +315,6 @@ export function MemberPanel({
     (!member.main || props.onMainSteer) &&
     member.canSteer &&
     busy &&
-    !locked &&
     !approval &&
     progress?.state === 'running' &&
     !!progress.run &&
@@ -357,7 +357,7 @@ export function MemberPanel({
         </DialogTitle>
         {chat ? (
           <Conversation
-            {...{ member, bots, progress, post, canSteer, ...props }}
+            {...{ member, bots, progress, post, canSteer, close, ...props }}
             back={() => talk(false)}
           />
         ) : (

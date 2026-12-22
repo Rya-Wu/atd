@@ -51,3 +51,37 @@ pub(super) fn read(dir: &Path, args: &Value, approved: Option<&str>) -> Result<S
         STANDARD.encode(bytes)
     ))
 }
+
+/// The composer and its preview must describe the same checked local file.
+/// Other readers (knowledge indexing, skills) still require extractable text.
+pub(crate) fn input(dir: &Path, path: &Path) -> Result<String, String> {
+    let file = public_file(path, dir)?.open()?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("请选择文件，文件夹请通过「工作目录」添加".into());
+    }
+    let size = meta.len();
+    let ext = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let result = match ext.as_str() {
+        "pdf" | "docx" | "xlsx" | "pptx" => super::document::read(path, file),
+        "zip" | "jar" | "apk" | "epub" | "vsix" | "whl" | "cbz" => {
+            let service = std::env::current_exe().map_err(|e| e.to_string())?;
+            atd_win_contracts::document::read_document(&service, "zip", file)
+        }
+        "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "tbz" | "tbz2" | "xz" | "txz" | "zst"
+        | "tzst" | "cab" | "iso" | "cpio" | "lzma" | "ar" | "deb" | "rpm" => {
+            let tar = super::process::system_dir()?.join("tar.exe");
+            atd_win_contracts::document::list_archive(&tar, file)
+                .map(|names| super::extract::listing(&names))
+        }
+        _ => return super::extract::input_text(file, size),
+    };
+    Ok(match result {
+        Ok(text) => text,
+        Err(error) => format!("[文件大小 {size} 字节，无法提取内容，仅提供文件信息。{error}]"),
+    })
+}

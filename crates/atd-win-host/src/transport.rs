@@ -17,7 +17,7 @@ use windows_sys::Win32::{
 pub struct Session {
     pub channel: File,
     pub child: Child,
-    _job: OwnedHandle,
+    pub job: OwnedHandle,
 }
 
 pub fn connect(generation: u64) -> io::Result<Session> {
@@ -55,7 +55,7 @@ pub fn connect(generation: u64) -> io::Result<Session> {
     Ok(Session {
         channel,
         child,
-        _job: job,
+        job,
     })
 }
 

@@ -2,14 +2,17 @@ mod activity;
 mod approval;
 pub(crate) mod automation;
 mod catalog;
+pub(crate) mod code;
 mod concurrency;
 mod controls;
 mod generation;
 mod goal;
+mod images;
 mod management;
 mod member;
 mod runner;
 mod swarm;
+mod workflow;
 use runner::Run;
 mod context;
 mod quick;
@@ -45,19 +48,20 @@ struct Pending {
 }
 
 pub fn dispatch(task: Id, op: Id, action: Action, emit: &mut Sink<'_>) -> Result<()> {
-    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Missing local storage")?)
-        .join("AtdWin");
-    std::fs::create_dir_all(&dir).map_err(error)?;
+    let dir = crate::config::prepare()?;
     match action {
         Action::Earlier { task: id, before } if id == task => {
             return replay::page(&Store::reader(&dir)?, task, before, emit);
         }
-        Action::Library { command } if command == "mcp list" => {
+        Action::Library { command } if matches!(command.as_str(), "mcp list" | "skill list") => {
             let text = library::manage(&Store::reader(&dir)?, &command)?;
             return emit(Event::Info { text });
         }
+        Action::WorkspaceBranch { id } => {
+            return catalog::branch(&Store::reader(&dir)?, &id, emit);
+        }
         Action::PreviewInput { path } => {
-            let text = tools::extract(&dir, std::path::Path::new(&path))?;
+            let text = tools::attachment::input(&dir, std::path::Path::new(&path))?;
             return emit(Event::Info { text });
         }
         Action::BrowserSettings { disconnect } => {
@@ -76,7 +80,25 @@ pub fn dispatch(task: Id, op: Id, action: Action, emit: &mut Sink<'_>) -> Result
         _ => {}
     }
     let (_locks, store) = concurrency::acquire(&dir, task, &action)?;
-    handle(&store, task, op, action, emit).inspect_err(|reason| store.record_denial(reason))
+    let turn = matches!(
+        action,
+        Action::Chat { .. } | Action::Decide { .. } | Action::Continue { .. }
+    );
+    handle(&store, task, op, action, emit).inspect_err(|reason| store.record_denial(reason))?;
+    if turn {
+        message_time(&store, op, emit)?;
+    }
+    Ok(())
+}
+
+fn message_time(store: &Store, op: Id, emit: &mut Sink<'_>) -> Result<()> {
+    if let Some((task, at)) = store.operation_message_time(op)? {
+        emit(Event::MessageTime {
+            id: task.to_string(),
+            at,
+        })?;
+    }
+    Ok(())
 }
 
 fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) -> Result<()> {
@@ -120,6 +142,11 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 json: gateway::settings(&dir)?,
             });
         }
+        Action::SelectModel {
+            name,
+            connection,
+            local_only,
+        } => gateway::select_model(&dir, name, &connection, local_only)?,
         Action::Configure {
             config,
             key,
@@ -158,47 +185,25 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
             }
             output
         }
-        Action::Open { task } => {
-            emit(Event::Task { id: task })?;
-            context::restore(store, task, emit)?;
-            replay::page(store, task, i64::MAX as u64, emit)?;
-            runner::restore(store, task, emit)?;
-            if let Some((id, data)) = store.pending(task)? {
-                let pending: Pending = serde_json::from_str(&data).map_err(error)?;
-                if pending.run.as_ref().is_none_or(|r| r.team.is_none()) {
-                    activity::summary(&pending.call, emit)?;
-                    activity::stage(&pending.call, "waiting", &pending.preview, emit)?;
-                }
-                return approve(
-                    Id::new(id).ok_or("Bad approval ID")?,
-                    pending.description()?,
-                    emit,
-                );
-            }
-            store
-                .db
-                .query_row(
-                    "SELECT status FROM ops WHERE task=?1 ORDER BY id DESC LIMIT 1",
-                    [task.get()],
-                    |r| r.get(0),
-                )
-                .map_err(error)?
+        Action::StopTurn {
+            task: id,
+            operation,
+        } if task == id => {
+            return runner::stop(store, task, operation, op);
         }
+        Action::Open { task } => return replay::open(store, task, emit),
         Action::Diagnostics => diagnostics(store)?,
         Action::Clear { scope } => clear(store, &scope)?,
         Action::Quick {
             operation,
-            expected_config,
             material,
             image,
+            ..
         } => {
-            if gateway::settings(&dir)? != expected_config {
-                return Err("模型设置已变化，请重新确认。".into());
-            }
             return quick::process(store, &operation, &material, image, emit);
         }
         Action::Chat {
-            expected_config,
+            supersedes,
             workspace,
             task: prior,
             prompt,
@@ -207,25 +212,21 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
             files,
             image,
             root,
+            ..
         } => {
-            if gateway::settings(&dir)? != expected_config {
-                return Err("Gateway changed. Review destination again.".into());
-            }
             if prior.is_some_and(|id| id != task) {
                 return Err("Task mismatch".into());
             }
             let profile = gateway::conversation_id(&dir)?;
             if image.is_some() && !gateway::image_enabled(&dir)? {
                 return Err(
-                    "请在模型设置中点击「检测」，或切换到支持图片的模型。图片已保留。".into(),
+                    "请在模型设置中开启图片输入，或切换到支持图片的模型。图片已保留。".into(),
                 );
             }
             if prior.is_some() {
-                if store.profile(task)? != profile {
-                    return Err("模型连接或能力已变更。此对话仅可查看，请新建对话后发送。".into());
-                }
-                if store.pending(task)?.is_some() {
-                    return Err("Review the pending action first".into());
+                store.profile(task)?;
+                if store.pending(task)?.map(|(id, _)| id) != supersedes.map(Id::get) {
+                    return Err("审批状态已变化，请重新打开对话。".into());
                 }
             }
             // Resolve commands from the instruction only. Pasted material is data, even
@@ -276,7 +277,8 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
                 .as_ref()
                 .map(|raw| format!("data:image/png;base64,{raw}"));
             let mut image = image;
-            if swarm.is_some()
+            if image.is_some()
+                && (swarm.is_some() || gateway::separate_vision(&dir)?)
                 && let Some(raw) = image.take()
             {
                 let caption = swarm::describe(store, &raw)?;
@@ -289,31 +291,32 @@ fn handle(store: &Store, task: Id, op: Id, action: Action, emit: &mut Sink<'_>) 
             if let Some(t) = &mut team {
                 t.materials.push_str(&attachments);
             }
-            store.claim(op, task)?;
-            if prior.is_none() {
-                store.create(task, &prompt, &profile)?;
-            }
-            emit(Event::Task { id: task })?;
             let mut message = json!({"role":"user","content":content});
             if !refs.is_empty() || prompt != content || !material.is_empty() {
                 message["atd_display"] =
                     replay::display(&content, question, &material, &source, refs);
             }
-            replay::previews(&mut message, &attachments, ranges, emit)?;
+            let previews = replay::previews(&mut message, &attachments, ranges);
             if let Some(data) = display_image {
                 message["atd_images"] = Value::Array(vec![Value::String(data)]);
             }
             let tx = store.write_tx()?;
+            store.claim(op, task)?;
+            if prior.is_some() {
+                store.set_profile(task, &profile)?;
+                store.replace_run(task, supersedes)?;
+            } else {
+                store.create(task, &prompt, &profile)?;
+            }
             scope.bind(store, task)?;
             store.write_record(task, &message, op)?;
-            tx.execute("DELETE FROM graphs WHERE task=?", [task.get()])
-                .map_err(error)?;
-            tx.execute("DELETE FROM controls WHERE task=?", [task.get()])
-                .map_err(error)?;
-            tx.execute("DELETE FROM runs WHERE task=?", [task.get()])
-                .map_err(error)?;
             tx.commit().map_err(error)?;
             drop(message);
+            message_time(store, op, emit)?;
+            emit(Event::Task { id: task })?;
+            for preview in previews {
+                emit(preview)?;
+            }
             let mut run = Run::new(scope, bot, team).for_request(instruction);
             run.goal = goal;
             finish(store, op, runner::drive(store, task, op, run, image, emit))?;

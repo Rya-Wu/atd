@@ -1,30 +1,42 @@
 mod art;
 pub(crate) mod connectors;
 mod network;
+pub(crate) mod recognition;
 mod response;
-pub(crate) use art::{generate, image_generator};
+pub(crate) use art::{generate, image_destination, image_generator, render};
 mod state;
 mod vault;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use state::load;
+use state::State;
 use std::{collections::BTreeMap, fs, path::Path};
 pub mod agents;
-pub(crate) const OUTPUT_LIMIT: &str = "模型达到输出上限，未完成的工具调用未执行";
+pub(crate) const OUTPUT_LIMIT: &str = "网关报告已达到单次生成长度上限，未收到完整回复。";
+pub(crate) const TOOL_LIMIT: &str = "工具调用因达到生成长度上限而中断，本次调用未执行。";
 pub(crate) const PARTIAL_TEXT: &str = "本次文本回复达到长度上限。";
 mod chat;
 pub(crate) use chat::IMAGE_COST;
 pub(crate) use chat::history_cost;
 pub use chat::{ChatEvent, Usage, chat, models, probe};
-pub(crate) use response::valid_arguments;
-pub use state::{authorization_settings, clear, configure, conversation_id, settings};
+pub(crate) use response::{Metrics, valid_arguments};
+pub use state::{
+    authorization_settings, clear, configure, conversation_id, select_model, settings,
+};
 
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 struct Profile {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    gateway: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_order: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capabilities: Option<atd_win_contracts::GatewayFeatures>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_generate: Option<bool>,
     allow_public: bool,
     base_url: String,
     model: String,
@@ -37,7 +49,9 @@ struct Profile {
     auth_prefix: String,
     timeout_ms: u32,
     context_limit: usize,
-    max_tokens: usize,
+    // Keep the persisted key for existing profiles and the workbench's context meter.
+    #[serde(rename = "max_tokens")]
+    reply_reserve: usize,
     #[serde(skip)]
     credential: Option<u128>,
     #[serde(skip)]
@@ -47,6 +61,10 @@ struct Profile {
 impl Default for Profile {
     fn default() -> Self {
         Self {
+            gateway: String::new(),
+            model_order: None,
+            capabilities: None,
+            can_generate: None,
             allow_public: false,
             base_url: "http://127.0.0.1:11434/v1".into(),
             model: String::new(),
@@ -58,7 +76,7 @@ impl Default for Profile {
             auth_prefix: "Bearer ".into(),
             timeout_ms: 60000,
             context_limit: 8192,
-            max_tokens: 1024,
+            reply_reserve: 1024,
             credential: None,
             disable_thinking: false,
         }
@@ -88,12 +106,27 @@ impl Profile {
         profile
     }
 
+    fn valid_model(&self) -> bool {
+        !self.model.is_empty()
+            && self.model.trim() == self.model
+            && self.model.len() <= 256
+            && !self.model.chars().any(char::is_control)
+            && (256..=2_000_000).contains(&self.context_limit)
+            && (1..self.context_limit).contains(&self.reply_reserve)
+    }
+
+    fn shares_gateway(&self, other: &Self) -> bool {
+        !self.gateway.is_empty()
+            && self.gateway == other.gateway
+            && self.binding() == other.binding()
+    }
+
     fn binding(&self) -> (&str, &str, &str) {
         (&self.base_url, &self.auth_header, &self.auth_prefix)
     }
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Config {
     local_only: bool,
@@ -155,6 +188,20 @@ impl Config {
                 profile.credential = prior.credential;
             }
         }
+        if let Some(active) = draft.profiles.get(&draft.selected)
+            && !active.gateway.is_empty()
+        {
+            let mut ids = std::collections::BTreeSet::new();
+            for p in draft
+                .profiles
+                .values()
+                .filter(|p| p.gateway == active.gateway)
+            {
+                if !active.shares_gateway(p) || !ids.insert(&p.model) || !p.valid_model() {
+                    return Err("请检查网关、模型 ID 和上下文长度".into());
+                }
+            }
+        }
         Ok(draft)
     }
 
@@ -189,7 +236,7 @@ impl Config {
         .any(|m| m.len() > 256 || m.chars().any(char::is_control) || m.trim() != m.as_str())
             || !(1000..=600000).contains(&p.timeout_ms)
             || !(256..=2_000_000).contains(&p.context_limit)
-            || !(1..p.context_limit).contains(&p.max_tokens)
+            || !(1..p.context_limit).contains(&p.reply_reserve)
             || !p
                 .auth_prefix
                 .bytes()
@@ -205,6 +252,49 @@ impl Config {
         check_policy(p, self.local_only)?;
         network::validate(p, self.local_only)?;
         Ok(p)
+    }
+}
+
+// channel::serve handles one request per process. Worker threads spawned by a
+// turn must keep its route even if the next conversation selects another one.
+static TURN: std::sync::RwLock<Option<State>> = std::sync::RwLock::new(None);
+
+pub(crate) fn pin(dir: &Path, expected: Option<&str>) -> Result<()> {
+    let state = state::load(dir)?;
+    if let Some(expected) = expected
+        && state::display(&state)? != expected
+    {
+        return Err("模型设置已变化，请重新确认。".into());
+    }
+    *TURN.write().map_err(|_| "无法锁定本轮模型")? = Some(state);
+    Ok(())
+}
+
+pub(crate) fn unpin() -> Result<()> {
+    *TURN.write().map_err(|_| "无法读取模型配置")? = None;
+    Ok(())
+}
+
+pub(crate) fn approval_binding(dir: &Path) -> Result<String> {
+    Ok(load(dir)?.approval_binding())
+}
+
+// Resume the reviewed turn in this process only. Never change the next
+// turn's selection or accept a new credential, destination, or policy.
+pub(crate) fn pin_approval(dir: &Path, id: &str, expected: &str) -> Result<()> {
+    let mut state = load(dir)?;
+    state.restore_route(id)?;
+    if state.approval_binding() != expected {
+        return Err("原模型设置已变更".into());
+    }
+    *TURN.write().map_err(|_| "无法锁定本轮模型")? = Some(state);
+    Ok(())
+}
+
+fn load(dir: &Path) -> Result<State> {
+    match TURN.read().map_err(|_| "无法读取本轮模型")?.as_ref() {
+        Some(state) => Ok(state.clone()),
+        None => state::load(dir),
     }
 }
 
@@ -228,13 +318,19 @@ pub fn input_limit(dir: &Path) -> Result<usize> {
         .get(&state.config.selected)
         .ok_or("Missing profile")?;
     p.context_limit
-        .checked_sub(p.max_tokens)
+        .checked_sub(p.reply_reserve)
         .filter(|v| *v > 0 && *v <= 2_000_000)
         .ok_or_else(|| "Invalid context budget".into())
 }
 
 pub fn image_enabled(dir: &Path) -> Result<bool> {
     Ok(load(dir)?.features().vision)
+}
+
+pub(crate) fn separate_vision(dir: &Path) -> Result<bool> {
+    let state = load(dir)?;
+    let p = state.config.active()?;
+    Ok(state.features().tools && p.route(&p.vision_model).model != p.route(&p.tool_model).model)
 }
 
 pub fn tools_enabled(dir: &Path) -> Result<bool> {

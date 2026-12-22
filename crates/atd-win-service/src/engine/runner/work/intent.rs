@@ -142,7 +142,10 @@ impl Work {
                     && text.split_ascii_whitespace().any(|word| word == "pytest"),
                 ..Default::default()
             },
-            implementation: explicit && code && !other,
+            implementation: explicit
+                && code
+                && !other
+                && !crate::engine::code::custom::requested(request),
             needs_check: tests_required || verify,
             ..Self::default()
         }

@@ -11,7 +11,7 @@ const CF_UNICODETEXT: u32 = 13;
 struct State {
     requested: Option<(u32, u32)>,
     active: Option<u32>,
-    delivered: Option<u32>,
+    delivered: Option<(u32, u32)>,
     running: bool,
     ready: Option<(u32, Value)>,
 }
@@ -36,6 +36,14 @@ pub fn mark_current() {
     }
 }
 
+// A snip is attached directly. Do not import it a second time after dismissal.
+pub fn captured(version: u32) {
+    mark_current();
+    if let Ok(mut state) = STATE.lock() {
+        state.delivered = Some((version, 0));
+    }
+}
+
 pub fn take(request: u32) -> Option<Value> {
     let mut state = STATE.lock().ok()?;
     let (version, value) = state.ready.take()?;
@@ -43,8 +51,26 @@ pub fn take(request: u32) -> Option<Value> {
         return None;
     }
     state.active = None;
-    state.delivered = Some(version);
+    state.delivered = Some((version, request));
     Some(value)
+}
+
+pub fn clear_import(h: HWND, request: u32) -> bool {
+    let Some((version, owner)) = STATE.lock().ok().and_then(|state| state.delivered) else {
+        return true;
+    };
+    if owner != request || version != sequence() {
+        return true;
+    }
+    // SAFETY: hold the clipboard open across the final version check and clear.
+    unsafe {
+        if OpenClipboard(h) == 0 {
+            return false;
+        }
+        let ok = sequence() != version || EmptyClipboard() != 0;
+        CloseClipboard();
+        ok
+    }
 }
 
 pub fn start(h: HWND, request: u32) {
@@ -54,7 +80,7 @@ pub fn start(h: HWND, request: u32) {
     state.requested = None;
     state.active = None;
     // A fresh copy has a new sequence even when its contents are identical.
-    if version == 0 || state.delivered == Some(version) {
+    if version == 0 || state.delivered.is_some_and(|(last, _)| last == version) {
         return;
     }
     state.active = Some(request);
@@ -246,39 +272,17 @@ fn bitmap(data: &[u8]) -> Option<Item> {
     Some(Item::Image(rgb, cols as i32, rows as i32))
 }
 
-const CLIPBOARD_PREF: *const u16 = windows_sys::core::w!("DisableClipboardImport");
-
 pub(super) fn enabled() -> bool {
-    use windows_sys::Win32::System::Registry::*;
-    let mut disabled = 0u32;
-    // SAFETY: read exactly one preference from this user's registry.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            super::tray::PREFS,
-            CLIPBOARD_PREF,
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            (&raw mut disabled).cast(),
-            &mut 4,
-        )
-    };
-    status == windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND || (status == 0 && disabled == 0)
+    atd_win_contracts::config::read()
+        .is_ok_and(|v| v.get("clipboardImport").is_none_or(|value| value == true))
 }
-
+pub(super) fn recommendations() -> bool {
+    super::preferences::get("modelRecommendations").is_some_and(|v| v == true)
+}
 pub(super) fn save_enabled(enabled: bool) -> bool {
-    use windows_sys::Win32::System::Registry::*;
-    let disabled = u32::from(!enabled);
     mark_current();
-    // SAFETY: one DWORD, same per-user key as the tray shortcut preference.
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            super::tray::PREFS,
-            CLIPBOARD_PREF,
-            REG_DWORD,
-            (&raw const disabled).cast(),
-            4,
-        ) == 0
-    }
+    super::preferences::save("clipboardImport", enabled.into())
+}
+pub(super) fn save_recommendations(enabled: bool) -> bool {
+    super::preferences::save("modelRecommendations", enabled.into())
 }

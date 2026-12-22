@@ -15,6 +15,8 @@ pub(super) fn profiles(s: &Store) -> Result<Value> {
             matches!(
                 key.as_str(),
                 "model"
+                    | "gateway"
+                    | "can_generate"
                     | "base_url"
                     | "vision_model"
                     | "image_model"
@@ -122,11 +124,47 @@ pub(super) fn automate(s: &Store, task: Id, op: Id, r: &Request) -> Result<Strin
         }
         let data = panel(json!({"op":"preview","draft":draft}))?;
         let preview = &data["preview"];
+        if !r.name.is_empty() && preview["replaces"] != r.name {
+            return Err("定时任务编号或类型已改变，请重新查询".into());
+        }
         panel(
             json!({"op":"confirm","id":preview["id"],"draft":draft,"replaces":preview["replaces"]}),
         )?;
-    } else {
-        panel(json!({"op":r.action,"id":r.name}))?;
+        return Ok(json!({"id":preview["id"],"kind":preview["kind"],"enabled":true}).to_string());
     }
+    panel(json!({"op":r.action,"id":r.name}))?;
     Ok("自动化任务已更新".into())
+}
+
+pub(in crate::engine) fn prepare_direct(s: &Store, args: &Value) -> Result<String> {
+    let revision = gateway::fingerprint(&s.dir)?;
+    if args["area"] == "model" && args["action"] != "list" {
+        concurrency::exclusive(s)?;
+        if gateway::fingerprint(&s.dir)? != revision {
+            return Err("连接已改变，请重新发起。".into());
+        }
+    }
+    Ok(revision)
+}
+
+pub(in crate::engine) fn changed(s: &Store, run: &Run, revision: Option<String>) -> bool {
+    gateway::fingerprint(&s.dir).ok() != revision
+        || run.bot.as_ref().is_some_and(|b| b.current(s).is_err())
+}
+
+pub(in crate::engine) fn finish_change(
+    s: &Store,
+    task: Id,
+    op: Id,
+    emit: &mut Sink<'_>,
+) -> Result<&'static str> {
+    let text = "当前连接或 Bot 配置已变更。本轮已结束，请查看上方操作结果。".to_string();
+    let tx = s.write_tx()?;
+    s.write_record(task, &json!({"role":"assistant","content":text}), op)?;
+    tx.execute("DELETE FROM runs WHERE task=?", [task.get()])
+        .map_err(error)?;
+    tx.commit().map_err(error)?;
+    emit(Event::Delta { text })?;
+    controls::status(emit, op, "done", "")?;
+    Ok("completed")
 }

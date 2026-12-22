@@ -122,7 +122,7 @@ pub(super) fn request(query: Value) -> Result<Value, String> {
     let reply = rx
         .recv_timeout(Duration::from_secs(25))
         .map_err(|_| "浏览器操作结果不明，请核对网页后重试")?
-        .map_err(|_| "浏览器连接不可用，请检查 Atd 浏览器助手和 Windows 客户端安装状态。")?;
+        .map_err(|_| "浏览器连接不可用，请检查 Piu 浏览器助手和 Windows 客户端安装状态。")?;
     if reply["ok"] != true {
         return Err(reply["error"]
             .as_str()

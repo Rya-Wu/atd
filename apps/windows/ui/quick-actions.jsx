@@ -44,7 +44,7 @@ export const captureActions = ['translate', 'summary', 'markdown', 'explain'].ma
   () => post('region', id),
 ]);
 
-// Rank on the device. Clipboard contents are never a model prompt until a click.
+// Immediate order while model ranking is unavailable or pending.
 export function recommend(text, picture) {
   const sample = text
     .slice(0, 6000)

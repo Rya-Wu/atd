@@ -58,6 +58,35 @@ pub(in crate::engine) fn resolve<'a>(
 ) -> Result<Request<'a>> {
     let (explicit, raw) = bot::route(store, prompt)?;
     let (goal, raw) = goal::Goal::parse(raw)?;
+    // Authoring a workflow can mention several members and parallel tasks.
+    // Keep it on the settings-capable main turn instead of running the team.
+    let lower = raw.to_lowercase();
+    if !raw.trim_start().starts_with('/')
+        && (code::custom::requested(raw)
+            || lower.contains("botflow")
+            || lower.contains("workflow")
+            || lower.contains("子代理")
+            || lower.contains("编排")
+                && (lower.contains("bot") || lower.contains("协作") || lower.contains("指令"))
+            || [
+                "协作流程",
+                "bot 工作流",
+                "bot工作流",
+                "bot workflow",
+                "bot 协作",
+                "bot协作",
+            ]
+            .iter()
+            .any(|term| lower.contains(term))
+                && [
+                    "创建", "新建", "修改", "配置", "保存", "删除", "设置", "设计", "create",
+                    "edit", "save", "delete",
+                ]
+                .iter()
+                .any(|term| lower.contains(term)))
+    {
+        return Ok((explicit, raw, goal, None));
+    }
     let swarm = goal::route(store, raw, goal.is_some(), explicit.as_ref())?;
     let manual = swarm == Some(true);
     let instruction = if manual {
@@ -79,6 +108,10 @@ pub(in crate::engine) fn resolve<'a>(
         };
         return Ok((explicit, instruction, goal, selected));
     }
+    // An automatic match must not silently remove the main assistant's file
+    // or terminal tools. Explicit @Bot requests keep the user's exact grants.
+    let tools = gateway::tools_enabled(&store.dir)?;
+    let eligible = |b: &Bot| !tools || (b.has("tools") && b.has("shell"));
     if swarm.is_some() {
         let lower = raw.to_lowercase();
         let mut matches = bot::list(store)?
@@ -86,6 +119,7 @@ pub(in crate::engine) fn resolve<'a>(
             .filter(|b| b.score(&lower) > 0 && accepts(b, files, image) && b.check(store).is_ok());
         if let Some(single) = matches.next()
             && matches.next().is_none()
+            && eligible(&single)
             && !wants(raw, "git")
             && !wants(raw, "feishu")
         {
@@ -93,5 +127,6 @@ pub(in crate::engine) fn resolve<'a>(
         }
         return Ok((None, raw, goal, swarm));
     }
-    Ok((preferred(store, raw, files, image)?, raw, goal, None))
+    let bot = preferred(store, raw, files, image)?.filter(eligible);
+    Ok((bot, raw, goal, None))
 }

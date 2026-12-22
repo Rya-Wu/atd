@@ -1,3 +1,4 @@
+pub(super) mod style;
 use super::*;
 use windows_sys::Win32::System::Registry::*;
 
@@ -7,7 +8,6 @@ pub const OPEN: u16 = 902;
 pub const STARTUP: u16 = 903;
 pub const KEY: u16 = 904;
 const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-pub(super) const PREFS: *const u16 = w!("Software\\Atd\\Win");
 pub(super) const KEYS: [(&str, u32); 3] = [
     ("Ctrl + Alt + Space", VK_SPACE as u32),
     ("Ctrl + Alt + A", 65),
@@ -15,20 +15,10 @@ pub(super) const KEYS: [(&str, u32); 3] = [
 ];
 
 pub fn saved_hotkey() -> u32 {
-    let mut key = 0u32;
-    // SAFETY: DWORD destination matches its declared size.
-    unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            PREFS,
-            w!("Hotkey"),
-            RRF_RT_REG_DWORD,
-            null_mut(),
-            (&raw mut key).cast(),
-            &mut 4,
-        );
-    }
-    key.min(2)
+    preferences::get("backupHotkey")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        .min(2) as u32
 }
 
 fn autostart() -> bool {
@@ -86,10 +76,10 @@ impl App {
                 hIcon: GetClassLongPtrW(self.h, GCLP_HICON) as HICON,
                 ..Default::default()
             };
-            data.szTip[..4].copy_from_slice(&wide("Atd"));
+            data.szTip[..4].copy_from_slice(&wide("Piu"));
             if let Some(info) = notice {
                 data.uFlags |= NIF_INFO;
-                data.szInfoTitle[..4].copy_from_slice(&wide("Atd"));
+                data.szInfoTitle[..4].copy_from_slice(&wide("Piu"));
                 for (slot, c) in data.szInfo.iter_mut().take(255).zip(info.encode_utf16()) {
                     *slot = c
                 }
@@ -137,21 +127,16 @@ impl App {
             self.tray(NIM_MODIFY, Some("与已设置的快捷键冲突。"));
             return;
         }
-        // SAFETY: hotkeys are owned by this UI thread, key points to a DWORD.
+        // SAFETY: hotkeys are owned by this UI thread.
         unsafe {
             UnregisterHotKey(self.h, 1);
             let previous = self.hotkey;
             self.hotkey = (id - KEY).into();
             self.register_key();
             if self.backup_registered {
-                RegSetKeyValueW(
-                    HKEY_CURRENT_USER,
-                    PREFS,
-                    w!("Hotkey"),
-                    REG_DWORD,
-                    (&raw const self.hotkey).cast(),
-                    4,
-                );
+                if !preferences::save("backupHotkey", self.hotkey.into()) {
+                    self.tray(NIM_MODIFY, Some("备用快捷键未能保存，当前设置仅本次有效。"));
+                }
             } else if previous != self.hotkey {
                 self.hotkey = previous;
                 self.register_key();
@@ -172,9 +157,9 @@ impl App {
                     wide(title).as_ptr(),
                 );
             };
-            add(OPEN, tr("Open Atd", "打开 Atd"), false);
+            add(OPEN, tr("Open Piu", "打开 Piu"), false);
             let label = if self.shortcuts.primary() {
-                tr("Show or hide Atd", "显示或隐藏 Atd")
+                tr("Show or hide Piu", "显示或隐藏 Piu")
             } else {
                 tr("Shortcut unavailable", "快捷键已被占用")
             };
@@ -196,6 +181,7 @@ impl App {
             let mut p = POINT::default();
             GetCursorPos(&mut p);
             SetForegroundWindow(self.h);
+            style::prepare(menu);
             let id = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -205,7 +191,9 @@ impl App {
                 self.h,
                 null(),
             );
+            style::finish();
             DestroyMenu(menu);
+            PostMessageW(self.h, WM_NULL, 0, 0);
             if id > 0 {
                 PostMessageW(self.h, CLICK, id as usize, 0);
             }
