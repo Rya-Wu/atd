@@ -5,7 +5,6 @@ pub(super) struct Turn {
     task: Id,
     cancel: Arc<AtomicBool>,
     pending: Pending,
-    retry: Option<(Id, drafts::Materials)>,
     events: Vec<Event>,
 }
 
@@ -18,6 +17,17 @@ impl App {
         self.stop();
         for turn in &self.parked {
             turn.cancel.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) fn stop_request(&self, id: &str) {
+        // A switch can reach the host before its acknowledgement reaches the page.
+        if let Some(turn) = self.parked.iter().find(|turn| turn.task.to_string() == id) {
+            turn.cancel.store(true, Ordering::Release);
+        } else if !matches!(self.pending, Pending::Background { .. })
+            && (id.is_empty() || self.task.is_some_and(|task| task.to_string() == id))
+        {
+            self.stop();
         }
     }
 
@@ -38,7 +48,6 @@ impl App {
                 task,
                 cancel,
                 pending: std::mem::replace(&mut self.pending, Pending::Other),
-                retry: self.drafts.retry.take(),
                 events: Vec::new(),
             });
             true
@@ -57,7 +66,6 @@ impl App {
         self.task = Some(task);
         self.cancel = Some(turn.cancel);
         self.pending = turn.pending;
-        self.drafts.retry = turn.retry;
         self.post(json!({"type":"attached","id":task.to_string()}));
         for event in turn.events {
             self.web_reply(Reply::Message(event));
@@ -69,6 +77,16 @@ impl App {
         let Reply::Routed(token, reply) = reply else {
             return Some(reply);
         };
+        // Keep task and approval acknowledgements, but never publish a cancelled
+        // answer or let its buffered completion trigger another automation.
+        if token.load(Ordering::Acquire)
+            && matches!(
+                *reply,
+                Reply::Message(Event::Delta { .. } | Event::Image { .. } | Event::Finished { .. })
+            )
+        {
+            return None;
+        }
         if self
             .cancel
             .as_ref()
@@ -80,6 +98,19 @@ impl App {
             .parked
             .iter()
             .position(|turn| Arc::ptr_eq(&turn.cancel, &token))?;
+        // Catalog changes belong to the workbench, even when their turn is parked.
+        if matches!(
+            *reply,
+            Reply::Message(
+                Event::Skills { .. }
+                    | Event::Servers { .. }
+                    | Event::Workspace { .. }
+                    | Event::MessageTime { .. }
+            )
+        ) {
+            self.web_reply(*reply);
+            return None;
+        }
         match *reply {
             Reply::Message(event) => {
                 let id = self.parked[index].task.to_string();
@@ -109,6 +140,10 @@ impl App {
                     .iter()
                     .any(|e| matches!(e, Event::Approval { .. }));
                 let failed = result.is_err()
+                    || token.load(Ordering::Acquire)
+                    || turn.events.iter().any(|event| {
+                        matches!(event, Event::Progress { state, .. } if matches!(state.as_str(), "paused" | "stopped"))
+                    })
                     || !turn.events.iter().any(|e| {
                         matches!(
                             e,

@@ -1,6 +1,6 @@
 use super::*;
 use std::cell::Cell;
-use windows_sys::Win32::{Graphics::Dwm::*, System::Registry::*};
+use windows_sys::Win32::Graphics::Dwm::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
@@ -100,11 +100,11 @@ pub fn limits(h: HWND, info: &mut MINMAXINFO) {
     }
 }
 
-fn preference(panel: Panel) -> (Option<*const u16>, [i32; 2]) {
+fn preference(panel: Panel) -> (Option<&'static str>, [i32; 2]) {
     match panel {
         Panel::Launcher(height) => (None, [560, height]),
-        Panel::Compact => (Some(w!("QuickSize")), [468, 468]),
-        Panel::Workspace => (Some(w!("WorkspaceSize")), [1100, 740]),
+        Panel::Compact => (Some("quickSize"), [468, 468]),
+        Panel::Workspace => (Some("workspaceSize"), [1100, 740]),
     }
 }
 
@@ -124,43 +124,16 @@ pub fn remember(h: HWND) {
         };
         let dpi = GetDpiForWindow(h).max(96) as i32;
         let size = [(r.right - r.left) * 96 / dpi, (r.bottom - r.top) * 96 / dpi];
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            tray::PREFS,
-            key,
-            REG_BINARY,
-            size.as_ptr().cast(),
-            8,
-        );
+        preferences::save(key, serde_json::json!(size));
     }
 }
 
 fn dimensions(panel: Panel) -> [i32; 2] {
     let (key, initial) = preference(panel);
-    let Some(key) = key else { return initial };
-    let mut size = [0i32; 2];
-    let mut length = 8;
-    // SAFETY: RegGetValueW may only fill the two allocated integers.
-    let result = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            tray::PREFS,
-            key,
-            RRF_RT_REG_BINARY,
-            null_mut(),
-            size.as_mut_ptr().cast(),
-            &mut length,
-        )
-    };
-    if result == 0
-        && length == 8
-        && (368..=16384).contains(&size[0])
-        && (328..=16384).contains(&size[1])
-    {
-        size
-    } else {
-        initial
-    }
+    key.and_then(preferences::get)
+        .and_then(|v| serde_json::from_value::<[i32; 2]>(v).ok())
+        .filter(|[w, h]| (368..=16384).contains(w) && (328..=16384).contains(h))
+        .unwrap_or(initial)
 }
 
 pub fn dpi_changed(h: HWND, r: &RECT) {
@@ -260,15 +233,12 @@ fn position(h: HWND, panel: Panel, r: RECT, fresh: bool) {
     }
 }
 
-pub fn command(app: &mut App, action: &str, height: i32) {
+pub fn command(app: &mut App, action: &str, v: &serde_json::Value) {
     let h = app.h;
     // SAFETY: only fixed commands on our own window are accepted.
     unsafe {
         match action {
-            "hide" => app.hide(),
-            "minimize" if visible(h) => {
-                ShowWindow(h, SW_MINIMIZE);
-            }
+            "hide" | "minimize" => app.hide(),
             "maximize" if visible(h) && !launcher() => {
                 ShowWindow(
                     h,
@@ -281,23 +251,20 @@ pub fn command(app: &mut App, action: &str, height: i32) {
             }
             "launcher" => place(
                 h,
-                Panel::Launcher(height),
+                Panel::Launcher(height(v)),
                 matches!(app.pending_reveal, web::Reveal::Quick),
             ),
             "expand" => place(h, Panel::Workspace, false),
             "compact" => place(h, Panel::Compact, false),
-            "drag" | "resize" if visible(h) => {
-                let position = GetMessagePos() as isize;
-                let hit = if action == "drag" {
-                    HTCAPTION as isize
-                } else {
-                    edges(h, position)
-                };
-                if hit == HTCLIENT as isize {
-                    return;
-                }
+            "resize" => resize::begin(h, v["direction"].as_str().unwrap_or_default()),
+            "drag" if visible(h) => {
                 ReleaseCapture();
-                PostMessageW(h, WM_NCLBUTTONDOWN, hit as usize, position);
+                PostMessageW(
+                    h,
+                    WM_NCLBUTTONDOWN,
+                    HTCAPTION as usize,
+                    GetMessagePos() as isize,
+                );
             }
             _ => {}
         }

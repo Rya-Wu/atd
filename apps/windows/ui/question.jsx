@@ -21,13 +21,10 @@ export function Question({ question, close }) {
         if (!v) answer(false);
       }}
     >
-      <DialogContent
-        overlayClassName="bg-foreground/15"
-        className="max-h-11/12 gap-5 overflow-auto bg-background p-5 sm:max-w-sm"
-      >
+      <DialogContent className="max-h-11/12 gap-5 overflow-auto bg-background p-5 sm:max-w-sm">
         <DialogHeader className="gap-2 text-left">
           <DialogTitle className="pr-7 text-base">{question.title}</DialogTitle>
-          <DialogDescription className="whitespace-pre-wrap break-words text-sm leading-6">
+          <DialogDescription className="text-sm leading-6 break-words whitespace-pre-wrap">
             {question.text}
           </DialogDescription>
         </DialogHeader>

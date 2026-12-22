@@ -16,13 +16,12 @@ pub(crate) fn pictures(message: &Value) -> impl Iterator<Item = &str> {
     )
 }
 
-pub(super) fn log_bytes(message: &Value) -> Result<Vec<u8>> {
-    let at = Value::from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(error)?
-            .as_secs(),
-    );
+pub(super) fn log_bytes(message: &Value) -> Result<(Vec<u8>, u64)> {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(error)?
+        .as_secs();
+    let seconds = Value::from(at);
     let timestamp = String::from("atd_time");
     let mut text = message
         .as_object()
@@ -30,8 +29,8 @@ pub(super) fn log_bytes(message: &Value) -> Result<Vec<u8>> {
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "atd_images" | "atd_image"))
         .collect::<BTreeMap<_, _>>();
-    text.insert(&timestamp, &at);
-    serde_json::to_vec(&text).map_err(error)
+    text.insert(&timestamp, &seconds);
+    Ok((serde_json::to_vec(&text).map_err(error)?, at))
 }
 
 impl Store {

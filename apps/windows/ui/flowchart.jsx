@@ -2,7 +2,7 @@ import { Graph, layout } from '@dagrejs/dagre';
 import { Button } from './hint-button';
 import { post } from './bridge';
 import { Copy } from 'lucide-react';
-import { memo, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 
 // Use a bounded data format. The model supplies labels and indices, never SVG.
@@ -83,14 +83,19 @@ export const Flowchart = memo(function Flowchart({ source }) {
   const arrow = useId();
   const svg = useRef(null);
   const [copied, report] = useState(null);
-  const label = copied?.source === source ? copied.label : '复制为图片';
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => report(null), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const label = copied?.source === source ? copied.label : '复制';
   async function copy() {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': chartPng(svg.current) })]);
       post('clipboardUsed');
-      report({ source, label: '已复制图片' });
+      report({ source, label: '已复制' });
     } catch {
-      report({ source, label: '复制失败，点击重试' });
+      report({ source, label: '复制失败' });
     }
   }
   const graph = diagram(source);
@@ -98,9 +103,12 @@ export const Flowchart = memo(function Flowchart({ source }) {
   const { width, height } = graph.graph();
   return (
     <div className="grid min-w-0">
-      <Button variant="ghost" size="xs" className="mr-2 justify-self-end" onClick={copy}>
-        <Copy /> <span aria-live="polite">{label}</span>
-      </Button>
+      <div className="flex min-h-8 items-center justify-between px-3 py-1 text-xs text-muted-foreground">
+        <span>流程图</span>
+        <Button variant="ghost" size="xs" onClick={copy}>
+          <Copy /> <span aria-live="polite">{label}</span>
+        </Button>
+      </div>
       <ScrollArea orientation="horizontal" className="mx-2 mb-1 rounded-lg border bg-background">
         <svg
           ref={svg}

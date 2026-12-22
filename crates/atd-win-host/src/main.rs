@@ -2,7 +2,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Atd Win requires Windows 10 x64");
+    eprintln!("Piu Win requires Windows 10 x64");
 }
 
 #[cfg(windows)]

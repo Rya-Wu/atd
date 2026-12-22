@@ -1,5 +1,5 @@
 use super::*;
-pub(super) fn schemas(s: &Store, task: Id, run: &Run) -> Result<Vec<Value>> {
+pub(in crate::engine) fn schemas(s: &Store, task: Id, run: &Run) -> Result<Vec<Value>> {
     let mut schemas = Vec::new();
     let bot = run.bot.as_ref();
     if gateway::tools_enabled(&s.dir)? {
@@ -17,19 +17,37 @@ pub(super) fn schemas(s: &Store, task: Id, run: &Run) -> Result<Vec<Value>> {
                 bot.map(|b| b.mcp.as_slice()),
             )?;
         }
-        if schemas.iter().any(|v| v["function"]["name"] == "read_file") {
-            schemas.push(batch::schema());
-        }
         schemas.push(crate::checklist::schema());
         schemas.push(gateway::agents::spawn_schema());
         schemas.push(activity::document_schema());
         schemas.push(tools::attachment::schema());
+        if gateway::image_generator(&s.dir)? {
+            schemas.extend(images::schemas());
+        }
+        schemas.push(workflow::schema());
+        schemas.extend(swarm::members::schemas(&run.members));
         schemas.push(management::schema());
+        schemas.extend(management::specialized());
         schemas.extend(library::memory_schema(s)?);
         schemas.retain(|v| {
             let name = v["function"]["name"].as_str().unwrap_or_default();
-            name != "knowledge" && bot.is_none_or(|b| b.enables(name))
+            bot.is_none_or(|b| b.enables(name))
         });
+        let batch_available = bot.is_none_or(|b| b.enables("batch_read"))
+            && schemas.iter().any(|v| {
+                matches!(
+                    v["function"]["name"].as_str(),
+                    Some("read_file" | "list_directory" | "web_search")
+                )
+            });
+        if batch_available {
+            let batch = batch::schema(&schemas, run.scope.policy(s)?);
+            schemas.insert(0, batch);
+        }
+        if bot.is_none_or(|b| b.enables("code_mode")) {
+            code::advertise(&mut schemas, &run.code, false);
+            code::custom::advertise(s, run, &mut schemas)?;
+        }
     }
     Ok(schemas)
 }

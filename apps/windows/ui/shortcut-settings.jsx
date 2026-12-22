@@ -7,7 +7,7 @@ import { post } from './bridge';
 
 import { defaults } from './shortcuts';
 const names = {
-  launcher: '显示或隐藏 Atd',
+  launcher: '显示或隐藏 Piu',
   capture: '截图并复制',
   selection: '读取选中文字',
   toggle: '切换大小窗',
@@ -52,7 +52,6 @@ export function ShortcutSettings({ shortcuts }) {
       <div className="flex items-center justify-between gap-3">
         <div>
           <h3 className="font-medium">自定义快捷键</h3>
-          <p className="mt-1 text-xs text-muted-foreground">点击组合键重新录制，按 Esc 取消。</p>
         </div>
         <Button
           size="sm"
@@ -108,6 +107,9 @@ export function ShortcutSettings({ shortcuts }) {
       )}
       <div className="divide-y text-xs text-muted-foreground">
         {Object.entries({
+          打开聊天小窗: '双按 Enter',
+          选择快捷操作: '← ↑ ↓ →',
+          执行快捷操作: 'Enter',
           发送: 'Enter',
           换行: 'Shift + Enter',
           命令与技能: '/',

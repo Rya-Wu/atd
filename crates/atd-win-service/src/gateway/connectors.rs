@@ -212,8 +212,8 @@ impl Mcp {
     }
 
     pub(crate) fn connect(url: &str) -> Result<Self> {
-        if !url.starts_with("https://") {
-            return Err("MCP 远程连接必须使用 HTTPS".into());
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            return Err("MCP 远程连接仅支持 HTTP 或 HTTPS".into());
         }
         let mut client = Self {
             profile: profile(url),
@@ -221,7 +221,7 @@ impl Mcp {
             version: None,
         };
         let init=client.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-            "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Atd","version":env!("CARGO_PKG_VERSION")}}}))?;
+            "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Piu","version":env!("CARGO_PKG_VERSION")}}}))?;
         let version = init["protocolVersion"]
             .as_str()
             .filter(|s| matches!(*s, "2025-06-18" | "2025-11-25"))

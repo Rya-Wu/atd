@@ -2,6 +2,7 @@
 mod decode;
 mod file;
 use super::{App, CLASS};
+pub(super) use file::is_image;
 use serde_json::{Value, json};
 use std::{
     path::Path,

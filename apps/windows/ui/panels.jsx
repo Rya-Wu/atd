@@ -9,7 +9,7 @@ import {
 } from '@atd/ui/components/dialog';
 import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { useState } from 'react';
-import logo from '../assets/icon-128.png';
+import logo from '../brand/128.png';
 import {
   Command,
   CommandInput,
@@ -39,11 +39,13 @@ import {
   Plug,
 } from 'lucide-react';
 import { Settings } from './settings';
+import { ConversationStatus, MessageTime } from './history';
+import { useMessageClock } from './message-time';
 export { Sidebar } from './history';
 const panels = {
   设置: [Settings2, '管理偏好、权限、模型、SKILL 和 MCP。'],
   Bot: [Bot, '配置角色、自动分配规则和可用工具。'],
-  自动化: [Clock3, '预览后再启用。任务仅在 Atd 运行时触发。'],
+  自动化: [Clock3, '预览后再启用。任务仅在 Piu 运行时触发。'],
 
   搜索对话: [Search, '按标题查找最近的对话。'],
   快捷处理: [TextQuote, '选择操作后，立即将所选内容发送给模型。'],
@@ -66,6 +68,7 @@ function Panel({
   info,
   notice,
   jobs,
+  turnStates,
   go,
   selection,
   selectedFile,
@@ -86,6 +89,7 @@ function Panel({
   const title = preferences ? '设置' : modal;
   const [Icon, detail] = panels[title];
   const selecting = modal === '快捷处理';
+  const now = useMessageClock(modal === '搜索对话');
   return (
     <Dialog
       open
@@ -128,7 +132,7 @@ function Panel({
             e.currentTarget.querySelectorAll('[data-selection-action]')[Number(e.key) - 1]?.click();
           }
         }}
-        overlayClassName="atd-panel-overlay bg-transparent"
+
         className={cn(
           'flex min-w-0 flex-col gap-0 bg-background p-0',
           selecting
@@ -151,7 +155,7 @@ function Panel({
             {selecting ? (
               <>
                 <img src={logo} className="size-5" alt="" />
-                Atd
+                Piu
               </>
             ) : (
               <>
@@ -176,7 +180,7 @@ function Panel({
                 <Button
                   key={name}
                   size="sm"
-                  className="min-w-0 rounded-lg px-1 aria-pressed:bg-background aria-pressed:shadow-xs sm:w-full sm:justify-start sm:px-3"
+                  className="min-w-0 rounded-full px-1 aria-pressed:bg-background sm:h-9 sm:w-full sm:justify-start sm:px-3"
                   variant="ghost"
                   aria-pressed={tab === name}
                   onClick={() => {
@@ -217,7 +221,7 @@ function Panel({
               <div
                 className={cn('grid min-w-0 gap-3 px-5 pt-4', selecting ? 'gap-0 p-1.5' : 'pb-4')}
               >
-                {preferences && !['Skills', 'MCP', '浏览器'].includes(tab) && (
+                {preferences && !['Skills', 'MCP', '浏览器', '模型设置'].includes(tab) && (
                   <h2 className="text-lg font-semibold">{tabs.find(([key]) => key === tab)[2]}</h2>
                 )}
                 {selecting ? (
@@ -246,7 +250,7 @@ function Panel({
                                 [BookOpenText, '解释内容', 'explain'],
                                 [ListChecks, '总结要点', 'summary'],
                               ]),
-                      ...(selection === null ? [] : [[MessageSquare, '在 Atd 中询问', 'ask']]),
+                      ...(selection === null ? [] : [[MessageSquare, '在 Piu 中询问', 'ask']]),
                     ].map(([Glyph, label, op]) => (
                       <Button
                         key={op}
@@ -273,10 +277,17 @@ function Panel({
                           disabled={blocked && !canBrowse}
                           onSelect={() => go(i)}
                         >
-                          <MessageSquare />
-                          <span className="truncate" title={name}>
+                          <span className="flex size-4 shrink-0 items-center justify-center">
+                            {turnStates[key] ? (
+                              <ConversationStatus status={turnStates[key]} />
+                            ) : (
+                              <MessageSquare />
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate" title={name}>
                             {name}
                           </span>
+                          <MessageTime at={settings.spaces.messageTimes?.[key]} now={now} />
                         </CommandItem>
                       ))}
                     </CommandList>

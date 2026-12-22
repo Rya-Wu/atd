@@ -5,11 +5,12 @@ const text = (value) => (typeof value === 'string' ? value : '');
 const activityLabels = {
   read_file: '读取文件',
   list_directory: '查看目录',
-  search_text: '搜索文件内容',
+  grep: '搜索文件内容',
   find_files: '查找文件',
   spawn_agent: '分派子代理',
   delegate: '分派子代理',
   web_search: '搜索网页',
+  run_terminal: '执行命令',
   bash: '执行命令',
   powershell: '执行命令',
   write_file: '写入文件',

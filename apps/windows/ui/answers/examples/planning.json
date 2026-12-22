@@ -1,0 +1,347 @@
+[
+  {
+    "title": "Afternoon focus",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "timeline",
+            "items": [
+              {
+                "time": "14:00",
+                "label": "Review"
+              },
+              {
+                "time": "15:00",
+                "label": "Design"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "time",
+          "label": "Start"
+        }
+      ],
+      "submit": "Plan focus time"
+    }
+  },
+  {
+    "title": "Weekly capacity",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "heatmap",
+            "label": "Weekly capacity",
+            "items": [
+              {
+                "label": "Mon",
+                "value": 5
+              },
+              {
+                "label": "Tue",
+                "value": 8
+              },
+              {
+                "label": "Wed",
+                "value": 6
+              },
+              {
+                "label": "Thu",
+                "value": 3
+              },
+              {
+                "label": "Fri",
+                "value": 4
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "Hours to reserve"
+        }
+      ],
+      "submit": "Rebalance week"
+    }
+  },
+  {
+    "title": "Release phases",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "gantt",
+            "items": [
+              {
+                "label": "Design",
+                "start": 0,
+                "end": 30
+              },
+              {
+                "label": "Build",
+                "start": 25,
+                "end": 80
+              },
+              {
+                "label": "Review",
+                "start": 80,
+                "end": 100
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "date",
+          "label": "Launch date"
+        }
+      ],
+      "submit": "Revise milestones"
+    }
+  },
+  {
+    "title": "Meeting agenda",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "schedule",
+            "items": [
+              {
+                "label": "10 am",
+                "value": "Demo"
+              },
+              {
+                "label": "11 am",
+                "value": "Decisions"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "textarea",
+          "label": "Other topics"
+        }
+      ],
+      "submit": "Update agenda"
+    }
+  },
+  {
+    "title": "Sprint review",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "progress",
+            "label": "Completed",
+            "value": 72
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Discuss",
+          "options": ["Scope", "Blockers", "Quality"]
+        }
+      ],
+      "submit": "Prepare review"
+    }
+  },
+  {
+    "title": "Choose a slot",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "comparison",
+            "items": [
+              {
+                "label": "Morning",
+                "value": "90 minutes"
+              },
+              {
+                "label": "Afternoon",
+                "value": "45 minutes"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "one",
+          "label": "Slot",
+          "options": ["Morning", "Afternoon"]
+        }
+      ],
+      "submit": "Propose slot"
+    }
+  },
+  {
+    "title": "Shift handoff",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "steps",
+            "items": [
+              {
+                "label": "Check",
+                "value": "Open incidents"
+              },
+              {
+                "label": "Brief",
+                "value": "Next shift"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "datetime-local",
+          "label": "Handoff"
+        }
+      ],
+      "submit": "Draft handoff"
+    }
+  },
+  {
+    "title": "Task estimates",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "facts",
+            "items": [
+              {
+                "label": "Capacity",
+                "value": "16 hours"
+              },
+              {
+                "label": "Assigned",
+                "value": "12 hours"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "grid",
+          "label": "Hours",
+          "rows": [
+            {
+              "label": "Research",
+              "value": "4"
+            },
+            {
+              "label": "Delivery",
+              "value": "8"
+            }
+          ]
+        }
+      ],
+      "submit": "Recalculate estimate"
+    }
+  },
+  {
+    "title": "Roadmap",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "accordion",
+            "items": [
+              {
+                "label": "Now",
+                "value": "Improve search"
+              },
+              {
+                "label": "Next",
+                "value": "Offline reading"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "select",
+          "label": "Priority",
+          "options": ["Search", "Offline"]
+        }
+      ],
+      "submit": "Revise roadmap"
+    }
+  },
+  {
+    "title": "Quarter planning",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "metrics",
+            "items": [
+              {
+                "label": "Projects",
+                "value": "5"
+              },
+              {
+                "label": "Teams",
+                "value": "2"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "month",
+          "label": "Start month"
+        }
+      ],
+      "submit": "Plan quarter"
+    }
+  }
+]

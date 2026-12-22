@@ -1,3 +1,4 @@
+import { bridge } from './bridge';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 // The worker owns decoding, resampling and encoding. The composer can display
@@ -33,9 +34,12 @@ function convert() {
   };
 }
 
-export function usePaste({ busy, approval, notice, post, task }) {
-  const [image, set] = useState(''),
+export function usePaste({ busy, approval, notice, post, task, launcher, quote, quick }) {
+  const [previewUrl, set] = useState(''),
+    [automatic, markAutomatic] = useState(false),
     [pasting, wait] = useState(false);
+  // The native attachment update can arrive after the first workbench frame.
+  const image = automatic && !launcher ? '' : previewUrl;
   const worker = useRef(null),
     active = useRef(null);
   useLayoutEffect(() => {
@@ -48,28 +52,42 @@ export function usePaste({ busy, approval, notice, post, task }) {
     [image],
   );
   useEffect(() => () => worker.current?.terminate(), []);
-  function preview(value) {
+  function preview(value, imported = false) {
+    // Native captures and attachment restores bypass the DOM paste event.
+    if (launcher && value) quote(null);
+    markAutomatic(imported);
     worker.current?.terminate();
     worker.current = null;
     wait(false);
     set(value ? 'data:image/png;base64,' + value : '');
   }
   function paste(event) {
-    const files = Array.from((event.clipboardData ?? event.dataTransfer).files);
-    const pictures = files.filter((file) => file.type.startsWith('image/'));
-    if (!pictures.length) return;
-    event.preventDefault();
-    if (pictures.length > 1) return notice('每条消息可附一张图片，请单独添加');
-    if (event.type === 'drop' && files.length !== pictures.length)
-      return notice('请单独拖入图片，其他文件可通过「添加附件」选择');
-    pasteFile(pictures[0]);
+    const files = (event.clipboardData ?? event.dataTransfer).files;
+    if (!files.length) return;
+    if (busy || approval || pasting) return notice('请等待当前操作完成');
+    // Screenshots are clipboard bitmaps and may have no backing path.
+    if (files.length === 1 && /^image\/(png|jpeg|webp|gif|bmp|avif)$/i.test(files[0].type))
+      return pasteFile(files[0]);
+    try {
+      bridge.postMessageWithAdditionalObjects({ op: 'attachFiles', task, quick }, files);
+    } catch {
+      notice('无法接收文件，请通过「添加附件」选择本地文件');
+    }
   }
   function pasteFile(file, onFailure) {
-    if (image) return notice('请先移除已有图片');
-    if (busy || approval || pasting) return notice('请等待当前操作完成');
+    if (image && !launcher) return notice('请先移除已有图片');
+    if (busy || approval || (pasting && !launcher)) return notice('请等待当前操作完成');
     if (file.size > 20 * 1024 * 1024) return notice('图片超过 20 MiB，请先缩小');
+    if (launcher) {
+      quote(null);
+      if (image || pasting) {
+        preview('');
+        post('removeImage', '', { quick });
+      }
+    }
     notice('');
     wait(true);
+    markAutomatic(false);
     if (file.type !== 'fileImage') set(URL.createObjectURL(file));
     const url = URL.createObjectURL(
       new Blob(['(' + convert.toString() + ')()'], { type: 'application/javascript' }),
@@ -82,7 +100,9 @@ export function usePaste({ busy, approval, notice, post, task }) {
     try {
       const job = new Worker(url);
       worker.current = job;
-      job.onerror = failed;
+      job.onerror = () => {
+        if (worker.current === job) failed();
+      };
       job.onmessage = ({ data }) => {
         if (worker.current !== job) return;
         job.terminate();
@@ -101,5 +121,5 @@ export function usePaste({ busy, approval, notice, post, task }) {
       URL.revokeObjectURL(url);
     }
   }
-  return { image, preview, pasting, paste, pasteFile, wait, active };
+  return { image, automaticImage: automatic, preview, pasting, paste, pasteFile, wait, active };
 }

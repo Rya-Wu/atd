@@ -1,6 +1,8 @@
+mod catalogue;
 mod probe;
 use super::{Config, Result, load, network, response, state::save};
 use atd_win_contracts::{Detection, GatewayFeatures as Features};
+use response::Transport;
 use serde_json::{Value, json};
 use std::{borrow::Cow, path::Path};
 
@@ -13,8 +15,25 @@ pub fn probe(dir: &Path, config: Option<&str>, key: Option<&str>) -> Result<Dete
     let p = target.active()?;
     let local = target.local_only;
     let hello = [json!({"role":"user","content":"Reply OK."})];
-    response::complete(p, local, key, &hello, &[], false, &mut |_| {})?;
-    let stream = response::complete(p, local, key, &hello, &[], true, &mut |_| {}).is_ok();
+    response::complete(
+        p,
+        local,
+        key,
+        &hello,
+        &[],
+        Transport::Probe(false),
+        &mut |_| {},
+    )?;
+    let stream = response::complete(
+        p,
+        local,
+        key,
+        &hello,
+        &[],
+        Transport::Probe(true),
+        &mut |_| {},
+    )
+    .is_ok();
     let tool_profile = p.route(&p.tool_model);
     let vision_profile = p.route(&p.vision_model);
     let transport = probe::tools(tool_profile, local, key, stream || !p.tool_model.is_empty());
@@ -26,7 +45,7 @@ pub fn probe(dir: &Path, config: Option<&str>, key: Option<&str>) -> Result<Dete
         key,
         &[image],
         &[],
-        stream,
+        Transport::Probe(stream),
         &mut |_| {},
     )
     .is_ok_and(|r| {
@@ -81,6 +100,8 @@ pub struct Usage {
 
 pub enum ChatEvent {
     Context(Usage),
+    Metrics(super::Metrics),
+    Waiting(String),
     Delta(String),
     Summary(String),
 }
@@ -97,45 +118,45 @@ pub fn chat(
     let tool_turn = !tools.is_empty() || messages.last().is_some_and(|m| m["role"] == "tool");
     let features = state.features();
     let tool_profile = p.tool_route(features);
-    let use_tools = tool_turn && (!image || p.route(&p.vision_model).model == tool_profile.model);
-    let mut routed = if use_tools {
+    let use_tools = features.tools
+        && tool_turn
+        && (!image || p.route(&p.vision_model).model == tool_profile.model);
+    let routed = if use_tools {
         tool_profile
     } else if image {
         p.route(&p.vision_model)
     } else {
         p.clone()
     };
-    let tools = if image && routed.model != p.route(&p.tool_model).model {
-        &[][..]
-    } else {
-        tools
-    };
-    let tools = if state.features().tools { tools } else { &[] };
-    let budget = (routed.context_limit - routed.max_tokens) * 3;
-    let (usage, enabled) = fit_history(&mut messages, tools, budget, state.features().vision)?;
+    let tools = if use_tools { tools } else { &[] };
+    // Reserve space when selecting history. The gateway owns the chat completion limit.
+    let budget = (routed.context_limit - routed.reply_reserve) * 3;
+    let (usage, enabled) = fit_history(&mut messages, tools, budget, features.vision)?;
+    let script = tools.len() == 1 && tools[0]["function"]["name"] == "code_mode";
+    if script && enabled.is_empty() {
+        // Let generation restore smaller native tools before making a request.
+        return Err("Unexpected tool request".into());
+    }
     if usage.trimmed {
         return Err("compact_required".into());
     }
 
-    // A small default should not truncate a tool proposal when there is
-    // unused context. Keep history selection and the input reservation stable.
-    if !enabled.is_empty() {
-        let spare = routed.context_limit.saturating_sub(usage.used + 128);
-        routed.max_tokens = routed.max_tokens.max(spare.min(2048));
-    }
     emit(ChatEvent::Context(usage))?;
-    let p = &routed;
+    let stream = if use_tools {
+        features.tool_stream.unwrap_or(features.stream)
+    } else {
+        features.stream
+    };
     let mut failure = None;
     let reply = response::complete(
-        p,
+        &routed,
         state.config.local_only,
         None,
         &messages,
         &enabled,
-        if use_tools {
-            features.tool_stream.unwrap_or(features.stream)
-        } else {
-            features.stream
+        Transport::Chat {
+            stream,
+            require_script: script,
         },
         &mut |event| {
             if failure.is_none() {
@@ -147,30 +168,6 @@ pub fn chat(
         return Err(e);
     }
     Ok(reply)
-}
-
-// Protect the current user turn, including all completed tool pairs. When
-// a catalogue by itself would crowd it out, send only whole schemas that fit.
-// The response parser accepts calls only for that exact advertised set.
-fn fit_tools(tools: &[Value], room: usize) -> Result<(usize, Cow<'_, [Value]>)> {
-    let size = serde_json::to_vec(tools)
-        .map_err(|_| "Invalid tools")?
-        .len();
-    if size <= room {
-        return Ok((size, Cow::Borrowed(tools)));
-    }
-    let mut selected = Vec::new();
-    let mut bytes = 2;
-    for tool in tools {
-        let next = bytes
-            + usize::from(!selected.is_empty())
-            + serde_json::to_vec(tool).map_err(|_| "Invalid tool")?.len();
-        if next <= room {
-            selected.push(tool.clone());
-            bytes = next;
-        }
-    }
-    Ok((bytes, Cow::Owned(selected)))
 }
 
 // The general estimate is three UTF-8 bytes per token. Long space-delimited
@@ -252,7 +249,7 @@ pub(super) fn fit_history<'a>(
                     }
                 }
             }
-            let (bytes, selected) = fit_tools(tools, room - prior)?;
+            let (bytes, selected) = catalogue::fit_tools(tools, room, prior)?;
             used += bytes;
             enabled = selected;
         }

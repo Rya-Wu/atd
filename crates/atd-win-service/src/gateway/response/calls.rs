@@ -19,7 +19,7 @@ impl Reply {
             } else {
                 position
             };
-            if index >= 16 || index > self.calls.len() {
+            if index > self.calls.len() {
                 return Err("Invalid tool index".into());
             }
             if index == self.calls.len() {

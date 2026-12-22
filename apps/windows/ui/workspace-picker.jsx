@@ -85,13 +85,12 @@ export function WorkspacePicker({ ref, spaces, choose, close }) {
         if (!value) close();
       }}
     >
-      <DialogContent
-        overlayClassName="bg-foreground/15"
-        className="flex max-w-2xl flex-col gap-0 bg-background p-0"
-      >
+      <DialogContent className="flex max-w-2xl flex-col gap-0 bg-background p-0">
         <DialogHeader className="shrink-0 px-5 py-4 text-left">
           <DialogTitle>新增工作区</DialogTitle>
-          <DialogDescription>打开项目文件夹，或粘贴本机路径后按 Enter。</DialogDescription>
+          <DialogDescription className="sr-only">
+            打开项目文件夹，或粘贴本机路径后按 Enter。
+          </DialogDescription>
         </DialogHeader>
         <div className="flex h-80 min-h-0 border-y">
           <ScrollArea className="w-28 shrink-0 border-r bg-muted/40 sm:w-36" gutter="none">

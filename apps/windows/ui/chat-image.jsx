@@ -30,7 +30,6 @@ function ImageFallback({ alt, src }) {
         <Button
           variant="ghost"
           size="xs"
-          title={src}
           onClick={async () => {
             try {
               await copyText(src);
@@ -99,7 +98,6 @@ export function ChatImage({ src, alt, kind = 'assistant', onPreview, user = fals
       <DialogTrigger asChild>
         <Button
           aria-label={'查看' + title}
-          title="点击放大"
           variant="ghost"
           className={cn(
             'group/image relative inline-flex h-auto min-h-12 w-fit max-w-full min-w-12 cursor-zoom-in overflow-hidden rounded-xl border bg-muted p-0 align-middle shadow-xs',

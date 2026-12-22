@@ -1,5 +1,17 @@
 use super::*;
 
+// Older transcripts and pending approvals keep their original wire data on disk.
+pub(super) fn tool_name(name: &str) -> &str {
+    match name {
+        "bot_workflow" => "botflow",
+        "update_plan" => "todo_plan",
+        "search_text" => "grep",
+        "atd_settings" => "piu_settings",
+        "atd_swarm_source" => "piu_swarm_source",
+        _ => name,
+    }
+}
+
 pub(super) fn document_schema() -> Value {
     json!({"type":"function","function":{
         "name":"create_document",
@@ -39,7 +51,7 @@ pub(super) fn event(details: &Value, result: &str) -> Result<Event> {
     let get = |key: &str| details[key].as_str().unwrap_or_default().to_owned();
     Ok(Event::Activity {
         id: get("id"),
-        name: get("name"),
+        name: tool_name(details["name"].as_str().unwrap_or_default()).to_owned(),
         state: get("state"),
         input: get("input"),
         output: details["image"].as_str().unwrap_or(result).to_owned(),

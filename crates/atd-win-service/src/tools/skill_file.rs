@@ -10,8 +10,7 @@ use std::{
     path::Path,
 };
 
-// The URI is a database key, never a disk path. A skill cannot name another
-// package unless the user explicitly assigned that package to this Bot.
+// Only the active slash command or an assigned Bot can access this package.
 pub(crate) fn skill_file(
     s: &Store,
     bot: Option<&Bot>,
@@ -38,13 +37,7 @@ pub(crate) fn skill_file(
     if !allowed {
         return Err("当前任务未启用这个 SKILL。".into());
     }
-    let bytes: Vec<u8> =
-        s.db.query_row(
-            "SELECT content FROM skill_files WHERE skill=? AND path=?",
-            [skill, path],
-            |r| r.get(0),
-        )
-        .map_err(|_| "没有找到该技能文件，请核对相对路径。")?;
+    let bytes = crate::library::skills::file(s, skill, path)?;
     let range = files::ranges(args)?;
     let preview = format!(
         "读取技能文件 {uri}（{} 字节，{:x}）",
@@ -55,8 +48,7 @@ pub(crate) fn skill_file(
         return Ok(preview);
     };
     confirm(approved, &preview)?;
-    // Reuse the bounded text and document readers, without extracting an
-    // executable tree or ever running package scripts.
+    // Decode the exact bytes bound to the approved preview, never execute scripts.
     let mut file = tempfile::tempfile().map_err(error)?;
     file.write_all(&bytes).map_err(error)?;
     file.rewind().map_err(error)?;

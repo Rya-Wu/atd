@@ -1,27 +1,11 @@
 use super::*;
-use windows_sys::Win32::System::Registry::*;
 
 const MAX: u32 = 204;
-const NAME: *const u16 = w!("Transparency");
-
 pub(super) fn saved() -> u32 {
-    let mut value = 0u32;
-    // SAFETY: destination size matches REG_DWORD.
-    unsafe {
-        if RegGetValueW(
-            HKEY_CURRENT_USER,
-            tray::PREFS,
-            NAME,
-            RRF_RT_REG_DWORD,
-            null_mut(),
-            (&raw mut value).cast(),
-            &mut 4,
-        ) != 0
-        {
-            return 0;
-        }
-    }
-    value.min(MAX)
+    preferences::get("transparency")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        .min(MAX.into()) as u32
 }
 
 fn update_surface(h: HWND, value: u32) -> bool {
@@ -59,18 +43,7 @@ pub(super) fn apply(app: &App, value: u32, commit: bool) {
     if !commit {
         return;
     }
-    // SAFETY: RegSetKeyValueW copies exactly one DWORD during this call.
-    if unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            tray::PREFS,
-            NAME,
-            REG_DWORD,
-            (&raw const value).cast(),
-            4,
-        )
-    } != 0
-    {
+    if !preferences::save("transparency", value.min(MAX).into()) {
         app.post(
             serde_json::json!({"type":"notice","text":"窗口透明度未能保存，当前设置仅本次有效。"}),
         );

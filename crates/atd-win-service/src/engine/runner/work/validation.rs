@@ -149,7 +149,11 @@ fn composite(text: &str) -> bool {
 }
 
 pub(super) fn command<'a>(name: &str, args: &'a Value) -> &'a str {
-    let key = if name == "bash" { "command" } else { "script" };
+    let key = if name != "powershell" {
+        "command"
+    } else {
+        "script"
+    };
     args[key].as_str().unwrap_or_default()
 }
 
@@ -166,7 +170,16 @@ impl Work {
             return;
         }
         let key = effect_key(name, args);
-        let receipt = classify(command(name, args), exit, result);
+        let raw = command(name, args);
+        let argv = serde_json::from_str::<Vec<String>>(raw)
+            .ok()
+            .filter(|words| {
+                words
+                    .iter()
+                    .all(|w| !w.is_empty() && !w.contains(char::is_whitespace))
+            })
+            .map(|words| words.join(" "));
+        let receipt = classify(argv.as_deref().unwrap_or(raw), exit, result);
         self.validation.stale.remove(&key);
         if !self.touched {
             // A passing baseline must be runnable again after an edit, but
@@ -215,7 +228,7 @@ impl Work {
 
 impl Run {
     pub(in crate::engine) fn recheck(&self, name: &str, args: &Value) -> bool {
-        matches!(name, "bash" | "powershell")
+        matches!(name, "run_terminal" | "bash" | "powershell")
             && self.work.validation.stale.contains(&effect_key(name, args))
     }
 

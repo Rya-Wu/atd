@@ -9,7 +9,7 @@ pub fn run(action: Action, mut emit: impl FnMut(Event), cancel: &AtomicBool) -> 
     exchange(action, &mut emit, cancel).map_err(|e| e.to_string())
 }
 
-fn exchange(action: Action, emit: &mut impl FnMut(Event), cancel: &AtomicBool) -> io::Result<()> {
+fn exchange(action: Action, emit: &mut dyn FnMut(Event), cancel: &AtomicBool) -> io::Result<()> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?
@@ -29,8 +29,14 @@ fn exchange(action: Action, emit: &mut impl FnMut(Event), cancel: &AtomicBool) -
         role: Role::Host,
         pid: std::process::id().try_into().map_err(io::Error::other)?,
     }))?;
+    let turn = matches!(
+        action,
+        Action::Chat { .. } | Action::Decide { .. } | Action::Continue { .. }
+    );
+    let mut accepted = None;
     let task_id = match &action {
         Action::Chat { task: Some(id), .. }
+        | Action::StopTurn { task: id, .. }
         | Action::Member { task: id, .. }
         | Action::Earlier { task: id, .. }
         | Action::Continue { task: id }
@@ -45,17 +51,16 @@ fn exchange(action: Action, emit: &mut impl FnMut(Event), cancel: &AtomicBool) -
     }))?;
     let (done, wait) = std::sync::mpsc::channel::<()>();
     std::thread::scope(|scope| {
-        let child = &mut session.child;
+        let job = session.job;
         let channel = &mut session.channel;
         let monitor = scope.spawn(move || {
-            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
-                wait.recv_timeout(Duration::from_millis(100))
-            {
-                if cancel.load(Ordering::Acquire) {
-                    let _ = child.kill();
-                    break;
-                }
-            }
+            while !cancel.load(Ordering::Acquire)
+                && wait.recv_timeout(Duration::from_millis(25))
+                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {}
+            // The pipe reader may be blocked. Closing this request's kill-on-close
+            // job also stops any tools that still hold the service's pipe open.
+            drop(job);
         });
         let result = (|| {
             queue.drain_to(&mut *channel)?;
@@ -74,6 +79,9 @@ fn exchange(action: Action, emit: &mut impl FnMut(Event), cancel: &AtomicBool) -
                     } if id == task_id && next.get() == sequence + 1 => {
                         sequence = next.get();
                         let last = matches!(event, Event::Finished { .. });
+                        if turn && let Event::Task { id } = &event {
+                            accepted = Some(*id);
+                        }
                         emit(event);
                         if last {
                             return Ok(());
@@ -88,6 +96,19 @@ fn exchange(action: Action, emit: &mut impl FnMut(Event), cancel: &AtomicBool) -
             .join()
             .map_err(|_| io::Error::other("Service monitor failed"))?;
         if cancel.load(Ordering::Acquire) {
+            // The cancelled service can no longer write its own final message.
+            // Wait for its conversation lock before recording the exact stopped turn.
+            if let Some(task) = accepted {
+                session.child.wait()?;
+                exchange(
+                    Action::StopTurn {
+                        task,
+                        operation: generation,
+                    },
+                    &mut |_| {},
+                    &AtomicBool::new(false),
+                )?;
+            }
             return Err(io::Error::new(io::ErrorKind::Interrupted, "Stopped"));
         }
         result

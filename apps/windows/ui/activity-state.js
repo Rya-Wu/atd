@@ -3,10 +3,39 @@ import { embeddedImage } from './image-source';
 export function updateActivity(lines, step) {
   const last = lines.at(-1);
   const steps = last?.steps ? [...last.steps] : [];
-  const i = step.id ? steps.findIndex((s) => s.id === step.id) : -1;
-  if (i < 0) steps.push(step);
+  // Call IDs are only unique inside one model response. A later step can
+  // legitimately use the same ID, including after a paragraph boundary.
+  const i = step.id
+    ? steps.findLastIndex(
+        (s) =>
+          s.name === 'narration' ||
+          (s.id === step.id &&
+            s.name === step.name &&
+            ['working', 'waiting', 'queued'].includes(s.state)),
+      )
+    : -1;
+  if (i < 0 || steps[i].name === 'narration') steps.push(step);
   else steps[i] = step;
   return [...(last?.steps ? lines.slice(0, -1) : lines), { steps }];
+}
+
+// Some providers interleave a new public summary with the same text stream.
+// Keep one activity record, but place its live preview after the received text.
+export function updateLiveActivity(lines, step) {
+  const tail = lines.at(-1);
+  if (!tail?.streaming) return updateActivity(lines, step);
+  const prior = updateActivity(lines.slice(0, -1), step);
+  if (step.name !== 'summary') return [...prior, tail];
+  const thought =
+    step.state === 'working' && tail.text?.trim()
+      ? step.output
+          .trimEnd()
+          .split(/\r?\n/)
+          .at(-1)
+          .trim()
+          .replace(/^【方法摘要】/, '')
+      : '';
+  return [...prior, { ...tail, thought }];
 }
 
 export function argsOf(step) {
@@ -76,7 +105,7 @@ export function turnAttachments(lines, pending) {
       for (const step of line.steps) {
         if (step.state !== 'done' || !embeddedImage(step.output)) continue;
         if (
-          step.name === 'attach_image' ||
+          ['attach_image', 'generate_image', 'edit_image'].includes(step.name) ||
           (step.name === 'browser' && argsOf(step).action === 'screenshot')
         )
           pictures.push(step.output);
@@ -92,34 +121,66 @@ export function turnAttachments(lines, pending) {
   return result;
 }
 
+// A length-limited answer streams as one message, but replay stores its
+// chunks separately. Only join across reasoning summaries in the same turn.
+export function joinContinuations(lines) {
+  const result = [];
+  let prefix = -1;
+  for (let line of lines) {
+    if (prefix !== -1) {
+      if (line.steps) {
+        const i = line.steps.findIndex((step) => step.name !== 'summary');
+        if (i < 0) {
+          result.push(line);
+          continue;
+        }
+        const [part] = result.splice(prefix, 1);
+        const steps = [...line.steps];
+        const step = steps[i];
+        if (step.name === 'narration') steps[i] = { ...step, output: part.text + step.output };
+        // A continuation may go straight to a tool call without adding text.
+        else steps.splice(i, 0, { id: '', name: 'narration', state: 'done', output: part.text });
+        line = { ...line, steps };
+      } else if (line.role === 'assistant' && (line.partial || !line.incomplete)) {
+        const [part] = result.splice(prefix, 1);
+        line = { ...line, text: part.text + line.text, at: part.at, finishedAt: line.at };
+      }
+    }
+    prefix = line.role === 'assistant' && line.partial ? result.length : -1;
+    result.push(line);
+  }
+  return result;
+}
+
 // Preserve transcript indexes for text selection and attachment placement.
 export function turnActivities(lines, pending) {
-  const groups = new Map();
+  const groups = new Map(),
+    continuations = new Set();
   let indexes = [];
-  let started;
   lines.forEach((line, i) => {
-    if (line.role === 'user') started = line.at;
     if (line.steps) indexes.push(i);
     const last = i === lines.length - 1;
     if (!last && lines[i + 1].role !== 'user') return;
     if (indexes.length) {
-      const steps = indexes.flatMap((index) => lines[index].steps);
+      const steps =
+        indexes.length === 1
+          ? lines[indexes[0]].steps
+          : indexes.flatMap((index) => lines[index].steps);
       const active = last && pending && !line.stopped;
-      const finished =
-        indexes.at(-1) < i &&
+      const answer = indexes.at(-1) < i && !line.graph && (!line.role || line.role === 'assistant');
+      if (answer) continuations.add(i);
+      const complete =
+        answer &&
+        !active &&
         !line.streaming &&
+        !line.incomplete &&
         !line.stopped &&
-        (line.text?.trim() || line.pictures?.length) &&
-        !steps.some((step) => step.state === 'working');
-      if (active || finished) {
-        const status = !active ? '' : line.streaming ? '正在撰写回复' : '正在处理';
-        const end = line.finishedAt ?? line.at;
-        const seconds = started > 0 && end >= started ? Math.floor(end - started) : null;
-        const group = { steps, status, seconds };
-        for (const index of indexes) groups.set(index, index === indexes[0] ? group : null);
-      }
+        !!line.text?.trim() &&
+        !(line.pictures?.length && line.text === '图片已生成');
+      const group = { steps, active, complete, streaming: !!line.streaming };
+      for (const index of indexes) groups.set(index, index === indexes[0] ? group : null);
     }
     indexes = [];
   });
-  return groups;
+  return { groups, continuations };
 }

@@ -72,7 +72,7 @@ export function WorkerTasks({ worker, state, active, progress, post, note, setNo
           {count} / {tasks.length}
         </span>
       </div>
-      {!tasks.some((task) => task.text === worker.task) && (
+      {worker.task && !tasks.some((task) => task.text === worker.task) && (
         <p className="text-xs leading-5 wrap-anywhere text-muted-foreground">{worker.task}</p>
       )}
       <Progress
@@ -92,7 +92,7 @@ export function WorkerTasks({ worker, state, active, progress, post, note, setNo
                 className="flex min-w-0 items-start gap-2 leading-5 text-muted-foreground aria-[current=step]:text-foreground"
               >
                 <Icon className="mt-0.5 size-4 shrink-0" />
-                <span className="sr-only">{task.done ? '已完成' : '未完成'}</span>
+                <span className="sr-only">{task.done ? '已完成' : '待办'}</span>
                 <span className="min-w-0 wrap-anywhere">{task.text}</span>
               </li>
             );
@@ -100,7 +100,7 @@ export function WorkerTasks({ worker, state, active, progress, post, note, setNo
         </ol>
       </ScrollArea>
       {worker.guidance && (
-        <ScrollArea className="max-h-24 border-l-2 pl-2 text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+        <ScrollArea className="max-h-24 border-l-2 pl-2 text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
           {worker.guidance.trim()}
         </ScrollArea>
       )}

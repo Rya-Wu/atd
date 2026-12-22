@@ -1,5 +1,6 @@
 use super::super::{
-    ChatEvent, OUTPUT_LIMIT, PARTIAL_TEXT, Profile, Result, chat::fit_history, load, response,
+    ChatEvent, OUTPUT_LIMIT, PARTIAL_TEXT, Profile, Result, TOOL_LIMIT, chat::fit_history, load,
+    response,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -44,35 +45,51 @@ pub(crate) fn excerpt(text: &str, bytes: usize) -> String {
 
 impl Agent {
     pub(crate) fn new(dir: &Path) -> Result<Self> {
-        let state = load(dir)?;
-        Ok(Self {
-            features: state.features(),
-            profile: state.config.active()?.clone(),
-            local: state.config.local_only,
-        })
+        Self::for_bot(dir, "")
     }
 
     pub(crate) fn for_bot(dir: &Path, model: &str) -> Result<Self> {
-        let mut agent = Self::new(dir)?;
+        let state = load(dir)?;
+        let active = state.config.active()?;
+        let mut agent = Self {
+            features: state.features(),
+            profile: active.clone(),
+            local: state.config.local_only,
+        };
         if !model.is_empty() {
+            // A fixed workflow can select a different model. The active
+            // connection's tool probe says nothing about that model.
+            if active.route(&active.tool_model).model != model {
+                let matched = state.config.profiles.values().find(|p| {
+                    active.shares_gateway(p)
+                        && p.model == model
+                        && p.route(&p.tool_model).model == model
+                });
+                agent.features = matched.and_then(|p| p.capabilities).unwrap_or_default();
+                agent.features.tools &= state.features().tools;
+            }
             agent.profile.agent_model = model.to_owned();
             agent.profile.tool_model = model.to_owned();
         }
         Ok(agent)
     }
 
-    fn route(&self, tools: &[Value], max: usize) -> (Profile, usize) {
+    pub(crate) fn tools_enabled(&self) -> bool {
+        self.features.tools
+    }
+
+    fn route(&self, tools: &[Value], max: usize) -> (Profile, usize, usize) {
         let p = &self.profile;
-        let mut agent = if tools.is_empty() {
+        let agent = if tools.is_empty() {
             p.route(&p.agent_model)
         } else {
             p.tool_route(self.features)
         };
         // Collaboration has its own per-role ceiling. Leave at least
         // two thirds of the window for instructions, evidence and tools.
-        agent.max_tokens = max.min(agent.context_limit / 3);
-        let wire_budget = (agent.context_limit - agent.max_tokens) * 3;
-        (agent, wire_budget)
+        let max_tokens = max.min(agent.context_limit / 3);
+        let wire_budget = (agent.context_limit - max_tokens) * 3;
+        (agent, wire_budget, max_tokens)
     }
 
     // A byte threshold based on the token limit alone needlessly summarizes
@@ -86,7 +103,7 @@ impl Agent {
         notify: &mut Notify<'_>,
     ) -> Result<String> {
         const SEPARATOR: &str = "\n已获材料与只读查询结果：\n";
-        let (_, budget) = self.route(tools, 2048);
+        let (_, budget, _) = self.route(tools, 2048);
         if evidence.len() + goal.len() + system.len() + SEPARATOR.len() <= budget {
             let prompt = format!("{goal}{SEPARATOR}{evidence}");
             let mut messages = vec![
@@ -157,7 +174,7 @@ impl Agent {
         let mut output = text(&first)?.to_owned();
         // A continuation only completes text. Never rerun a completed tool or
         // execute the incomplete arguments of a length-limited tool request.
-        for _ in 0..3 {
+        loop {
             notify(Progress::Stage("单次输出达到上限，已请求续写"))?;
             let task = excerpt(prompt, self.profile.context_limit / 2);
             let previous = excerpt(&output, self.profile.context_limit / 2);
@@ -188,7 +205,7 @@ impl Agent {
         max: usize,
         notify: &mut Report<'_>,
     ) -> Result<Value> {
-        let (mut agent, wire_budget) = self.route(tools, max);
+        let (agent, wire_budget, mut max_tokens) = self.route(tools, max);
         let mut capacity = wire_budget;
         let overhead = serde_json::to_vec(tools)
             .map_err(|_| "工具参数编码失败")?
@@ -231,12 +248,15 @@ impl Agent {
                 None,
                 &messages,
                 &enabled,
-                max >= 2048
-                    && if tools.is_empty() {
-                        self.features.stream
-                    } else {
-                        self.features.tool_stream.unwrap_or(self.features.stream)
-                    },
+                response::Transport::Bounded {
+                    max_tokens,
+                    stream: max >= 2048
+                        && if tools.is_empty() {
+                            self.features.stream
+                        } else {
+                            self.features.tool_stream.unwrap_or(self.features.stream)
+                        },
+                },
                 &mut |event| match event {
                     ChatEvent::Delta(piece) => partial.push_str(&piece),
                     ChatEvent::Summary(piece) => {
@@ -249,7 +269,7 @@ impl Agent {
                             failure = notify(Progress::Summary(&summary, "working")).err();
                         }
                     }
-                    ChatEvent::Context(_) => {}
+                    ChatEvent::Context(_) | ChatEvent::Metrics(_) | ChatEvent::Waiting(_) => {}
                 },
             );
             if let Some(e) = failure {
@@ -265,7 +285,12 @@ impl Agent {
                 Err(e) if e == PARTIAL_TEXT && !partial.trim().is_empty() => {
                     return Ok(json!({"partial":true,"content":partial}));
                 }
-                Err(e) if e == OUTPUT_LIMIT && !expanded && !retry && max > 64 => {
+                Err(e)
+                    if matches!(e.as_str(), OUTPUT_LIMIT | TOOL_LIMIT)
+                        && !expanded
+                        && !retry
+                        && max > 64 =>
+                {
                     // No complete call was dispatched. Only expand into unused
                     // context so the second request keeps the same evidence.
                     let used = serde_json::to_vec(&messages)
@@ -275,20 +300,18 @@ impl Agent {
                             .map_err(|_| "工具编码失败")?
                             .len();
                     let room = agent.context_limit.saturating_sub(used.div_ceil(3) + 128);
-                    let next = (agent.max_tokens * 2)
-                        .min(room)
-                        .min(agent.context_limit / 2);
-                    if next <= agent.max_tokens {
+                    let next = (max_tokens * 2).min(room).min(agent.context_limit / 2);
+                    if next <= max_tokens {
                         return Err(e);
                     }
                     expanded = true;
-                    agent.max_tokens = next;
+                    max_tokens = next;
                     notify(Progress::Stage("输出被截断，已扩大输出额度并重新生成"))?;
                 }
                 Err(e) if e == "context_length_exceeded" && !retry && partial.is_empty() => {
                     retry = true;
                     notify(Progress::Stage("模型反馈上下文不足，已缩短请求"))?;
-                    agent.max_tokens = agent.max_tokens.div_ceil(2);
+                    max_tokens = max_tokens.div_ceil(2);
                     capacity = overhead + (available.min(role.len() + input.len()) / 2).max(128);
                 }
                 result => return result,

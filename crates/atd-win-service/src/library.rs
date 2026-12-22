@@ -28,6 +28,15 @@ fn split(s: &str) -> (&str, &str) {
 }
 
 pub(crate) fn get(store: &Store, kind: &str, name: &str) -> Result<Option<String>> {
+    match kind {
+        "skill" => return skills::document(store, name),
+        "bot" => {
+            return bot::find(store, name)?
+                .map(|b| serde_json::to_string(&b).map_err(error))
+                .transpose();
+        }
+        _ => {}
+    }
     store
         .db
         .query_row(
@@ -40,8 +49,7 @@ pub(crate) fn get(store: &Store, kind: &str, name: &str) -> Result<Option<String
 }
 
 pub(crate) fn put(store: &Store, kind: &str, name: &str, body: &str) -> Result<String> {
-    if matches!(kind, "skill" | "app" | "plugin" | "command") && get(store, "flow", name)?.is_some()
-    {
+    if matches!(kind, "app" | "plugin" | "command") && get(store, "flow", name)?.is_some() {
         return Err("该名称已用于协作指令".into());
     }
     if name.is_empty()
@@ -75,7 +83,7 @@ pub fn manage(store: &Store, s: &str) -> Result<String> {
             let mut q = store
                 .db
                 .prepare(
-                    "SELECT kind,name,substr(body,1,512) FROM library WHERE kind NOT IN ('card_previous','bot','flow') ORDER BY kind,name LIMIT 200",
+                    "SELECT kind,name,substr(body,1,512) FROM library WHERE kind NOT IN ('card_previous','bot','flow','skill','tool') ORDER BY kind,name LIMIT 200",
                 )
                 .map_err(error)?;
             let rows = q
@@ -88,10 +96,18 @@ pub fn manage(store: &Store, s: &str) -> Result<String> {
                     ))
                 })
                 .map_err(error)?;
-            Ok(rows
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(error)?
-                .join("\n"))
+            let mut output = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(error)?;
+            for (name, skill) in skills::catalog(store)?
+                .items
+                .into_iter()
+                .take(200 - output.len())
+            {
+                output.push(format!(
+                    "skill {name}: {}",
+                    skill.document.chars().take(512).collect::<String>()
+                ));
+            }
+            Ok(output.join("\n"))
         }
         "import" => {
             let text = crate::tools::extract(&store.dir, Path::new(rest))?;
@@ -107,7 +123,7 @@ pub fn manage(store: &Store, s: &str) -> Result<String> {
             }
             let entry: Entry = serde_json::from_str(&text).map_err(error)?;
             if entry.kind != "command" || get(store, "skill", &entry.name)?.is_some() {
-                return Err("请从设置上传 SKILL ZIP，命令名称不可与技能重复".into());
+                return Err("请在设置中导入技能，命令名称不可与技能重复".into());
             }
             if get(store, "app", &entry.name)?.is_some()
                 || get(store, "plugin", &entry.name)?.is_some()
@@ -165,6 +181,11 @@ pub fn manage(store: &Store, s: &str) -> Result<String> {
 }
 
 pub fn names(store: &Store, kind: &str) -> Result<Vec<String>> {
+    match kind {
+        "skill" => return skills::names(store),
+        "bot" => return Ok(bot::list(store)?.into_iter().map(|b| b.name).collect()),
+        _ => {}
+    }
     let mut q = store
         .db
         .prepare("SELECT name FROM library WHERE kind=?1 ORDER BY name")

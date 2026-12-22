@@ -50,18 +50,27 @@ impl App {
             _ => {}
         }
     }
+    pub(super) fn receive_files(&mut self, v: &serde_json::Value, paths: Vec<String>) {
+        if self.materials_locked()
+            || self.drafts.opening.is_some()
+            || v["quick"] != self.drafts.last_quick
+            || v["task"] != self.task.map(|id| id.to_string()).unwrap_or_default()
+        {
+            self.notice("当前对话已变化或正在处理任务，请重新添加文件。");
+        } else if paths.is_empty() {
+            self.notice("无法接收文件，请从资源管理器拖入本地文件或使用「添加附件」。");
+        } else {
+            self.attach_paths(paths);
+        }
+    }
+
     pub(super) fn attach_paths(&mut self, paths: impl IntoIterator<Item = String>) {
-        let (images, documents): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| {
-            std::path::Path::new(path)
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| {
-                    matches!(
-                        ext.to_ascii_lowercase().as_str(),
-                        "png" | "jpg" | "jpeg" | "webp"
-                    )
-                })
-        });
+        let (images, documents): (Vec<_>, Vec<_>) = paths
+            .into_iter()
+            .partition(|path| shell_image::is_image(path));
+        if self.drafts.automatic_image && (!images.is_empty() || !documents.is_empty()) {
+            self.remove_image();
+        }
         if !documents.is_empty() {
             self.files.extend(documents);
             self.web_files();
@@ -97,8 +106,18 @@ impl App {
 pub(super) fn pick(owner: HWND) -> Option<String> {
     pick_file(owner, null())
 }
-pub(super) fn pick_skill(owner: HWND) -> Option<String> {
-    pick_file(owner, w!("SKILL ZIP (*.zip)\0*.zip\0"))
+pub(super) fn pick_skill(owner: HWND, archive: bool) -> Option<String> {
+    if archive {
+        pick_file(owner, w!("SKILL ZIP (*.zip)\0*.zip\0"))
+    } else {
+        pick_folder(
+            owner,
+            tr(
+                "Select the folder containing SKILL.md",
+                "选择包含 SKILL.md 的文件夹",
+            ),
+        )
+    }
 }
 fn pick_file(owner: HWND, filter: *const u16) -> Option<String> {
     let mut file = vec![0u16; 32768];
@@ -119,11 +138,18 @@ fn pick_file(owner: HWND, filter: *const u16) -> Option<String> {
 }
 
 pub(super) fn folder(h: HWND) -> Option<String> {
+    pick_folder(
+        h,
+        tr(
+            "Select a working folder for this task",
+            "选择当前任务的工作目录",
+        ),
+    )
+}
+
+fn pick_folder(h: HWND, title: &str) -> Option<String> {
     use windows_sys::Win32::System::Com::*;
-    let title = wide(tr(
-        "Select a working folder for this task",
-        "选择当前任务的工作目录",
-    ));
+    let title = wide(title);
     let mut display = [0u16; 260];
     let spec = BROWSEINFOW {
         hwndOwner: h,

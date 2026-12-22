@@ -1,3 +1,4 @@
+use crate::progress::Progress;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{fs, io, path::Path};
@@ -14,8 +15,13 @@ pub fn check_path(path: &Path) -> io::Result<bool> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
+    check_entry(path, &m)?;
+    Ok(true)
+}
+
+pub fn check_entry(path: &Path, m: &fs::Metadata) -> io::Result<()> {
     #[cfg(windows)]
-    let linked = std::os::windows::fs::MetadataExt::file_attributes(&m) & 0x400 != 0;
+    let linked = std::os::windows::fs::MetadataExt::file_attributes(m) & 0x400 != 0;
     #[cfg(not(windows))]
     let linked = m.is_symlink();
     if linked {
@@ -24,7 +30,7 @@ pub fn check_path(path: &Path) -> io::Result<bool> {
             path.display()
         )));
     }
-    Ok(true)
+    Ok(())
 }
 
 fn manifest(bytes: &[u8]) -> io::Result<Value> {
@@ -74,7 +80,11 @@ pub fn unpack(dir: &Path) -> io::Result<()> {
         "browser-extension/page.js",
         "browser-extension/popup.html",
         "browser-extension/popup.js",
-        "browser-extension/style.css"
+        "browser-extension/style.css",
+        "browser-extension/icon-16.png",
+        "browser-extension/icon-32.png",
+        "browser-extension/icon-64.png",
+        "browser-extension/icon-128.png"
     );
     let support = files!(
         "release/README.md",
@@ -105,49 +115,20 @@ pub fn unpack(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn copy_tree(from: &Path, to: &Path, data_root: bool) -> io::Result<()> {
-    for item in fs::read_dir(from)? {
-        let item = item?;
-        // The host owns this disposable WebView2 profile. Its GPU cache can
-        // remain locked after the app exits. Never traverse it during backup.
-        if data_root
-            && item.file_name().eq_ignore_ascii_case("WebView2")
-            && item.file_type()?.is_dir()
-        {
-            continue;
-        }
-        let src = item.path();
-        let dest = to.join(item.file_name());
-        check_path(&src)?;
-        if item.file_type()?.is_dir() {
-            fs::create_dir(&dest)?;
-            copy_tree(&src, &dest, false)?;
-        } else {
-            fs::copy(&src, &dest).map_err(|e| {
-                if matches!(e.raw_os_error(), Some(32 | 33)) {
-                    io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        format!(
-                            "文件仍被占用：{}。请关闭占用该文件的程序后重试。",
-                            src.display()
-                        ),
-                    )
-                } else {
-                    io::Error::new(e.kind(), format!("{} {e}", src.display()))
-                }
-            })?;
-        }
-    }
-    Ok(())
-}
-
-pub fn deploy(root: &Path, data: &Path, mut stage: impl FnMut(&str)) -> io::Result<()> {
+pub fn deploy(
+    root: &Path,
+    data: &Path,
+    profile: &Path,
+    mut stage: impl FnMut(Progress),
+) -> io::Result<()> {
     let active = root.join("current");
     let snapshots = root.join("snapshots");
-    stage("检查已有安装");
+    stage(Progress::step("检查已有安装"));
     let existing = check_path(&active)?;
+    let target = version(MANIFEST)?;
     check_path(&snapshots)?;
     check_path(data)?;
+    check_path(profile)?;
     let previous = if existing {
         let path = active.join("manifest.json");
         check_path(&path)?;
@@ -160,24 +141,30 @@ pub fn deploy(root: &Path, data: &Path, mut stage: impl FnMut(&str)) -> io::Resu
             return Err(io::Error::other("无法确认原程序目录，已停止安装。"));
         }
         let old = version(&bytes)?;
-        if old > version(MANIFEST)? {
+        if old > target {
             return Err(io::Error::other("已安装较新版本，已阻止降级"));
         }
         Some(old)
     } else {
         None
     };
-    stage("解包与完整性校验");
+    stage(Progress::step("解包与完整性校验"));
     let temp = tempfile::Builder::new().prefix("stage-").tempdir_in(root)?;
     unpack(temp.path())?;
     let policy = if existing { &active } else { root }.join("gateway-policy.json");
     if check_path(&policy)? {
         fs::copy(policy, temp.path().join("gateway-policy.json"))?;
     }
+    // Validate and stage the complete payload before asking the running app to quit.
+    #[cfg(windows)]
+    let _host = crate::shutdown::close_host(&active, &mut stage)?;
     let Some([a, b, c]) = previous else {
         return fs::rename(temp.path(), active);
     };
-    stage("备份已有版本和用户数据");
+    #[cfg(windows)]
+    let browser = crate::shutdown::stop_helpers(&active, &mut stage)?;
+    let repair = [a, b, c] == target;
+    stage(Progress::step("准备保存原程序"));
     fs::create_dir_all(&snapshots)?;
     let id = format!(
         "{:032x}",
@@ -190,24 +177,23 @@ pub fn deploy(root: &Path, data: &Path, mut stage: impl FnMut(&str)) -> io::Resu
     let staging = tempfile::Builder::new()
         .prefix("backup-")
         .tempdir_in(&snapshots)?;
-    if data.try_exists()? {
-        // Data must remain on the user's local volume even when the
-        // application lives on a different drive.
-        let backups = data.with_file_name("AtdWin-Backups");
-        check_path(&backups)?;
-        fs::create_dir_all(&backups)?;
-        let pending = tempfile::Builder::new()
-            .prefix("backup-")
-            .tempdir_in(&backups)?;
-        copy_tree(data, pending.path(), true)?;
-        fs::rename(pending.path(), backups.join(&id))?;
+    if repair {
+        stage(Progress::step("同版本修复，保留原有用户数据"));
+        fs::write(staging.path().join("app-only"), b"")?;
+    } else {
+        crate::backup::save(data, profile, &id, &mut stage)?;
     }
     // Only promote the staging directory before moving the existing app.
     // A failed restore must never let TempDir remove the previous version.
     fs::rename(staging.path(), &saved)?;
     let old = saved.join("app");
-    stage("切换到新版本");
-    if let Err(error) = fs::rename(&active, &old) {
+    stage(Progress::step("替换程序文件"));
+    #[cfg(windows)]
+    drop(browser);
+    if let Err(error) = move_current(&active, &old) {
+        if repair {
+            let _ = fs::remove_file(saved.join("app-only"));
+        }
         let _ = fs::remove_dir(&saved);
         return Err(error);
     }
@@ -225,4 +211,21 @@ pub fn deploy(root: &Path, data: &Path, mut stage: impl FnMut(&str)) -> io::Resu
         return Err(e);
     }
     Ok(())
+}
+
+// Windows may briefly retain an image handle after the process has exited.
+fn move_current(active: &Path, old: &Path) -> io::Result<()> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match fs::rename(active, old) {
+            Err(e)
+                if cfg!(windows)
+                    && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            result => return result,
+        }
+    }
 }

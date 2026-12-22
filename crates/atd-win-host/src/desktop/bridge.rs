@@ -21,8 +21,11 @@ impl App {
             return;
         }
         if op == "window" {
+            if matches!(text, "compact" | "expand") && self.drafts.automatic_image {
+                self.remove_image();
+            }
             popup::configure(self, &v);
-            frame::command(self, text, frame::height(&v));
+            frame::command(self, text, &v);
             return;
         }
         if op == "assistReady" {
@@ -60,7 +63,7 @@ impl App {
             return;
         }
         if op == "stop" {
-            self.stop();
+            self.stop_request(text);
             return;
         }
         let local = matches!(
@@ -88,7 +91,6 @@ impl App {
                     self.switch_draft(&v);
                 } else if op == "open" && !*workspace && self.drafts.queued_open.is_none() {
                     self.drafts.queued_open = Some(v);
-                    self.notice("后台任务结束后将打开对话。");
                 } else {
                     self.web_error("后台自动化正在运行，请稍后重试。");
                 }
@@ -97,7 +99,7 @@ impl App {
             }
             return;
         }
-        if self.approval.is_some() && !matches!(op, "decide" | "new" | "open") {
+        if self.approval.is_some() && !matches!(op, "decide" | "new" | "open" | "send") {
             self.web_error("请先处理审批");
             return;
         }
@@ -177,6 +179,7 @@ impl App {
                     return;
                 }
                 self.request(Action::Chat {
+                    supersedes: self.approval.as_ref().map(|(id, _)| *id),
                     expected_config: config.into(),
                     prompt,
                     source: v["source"]
@@ -185,13 +188,13 @@ impl App {
                         .unwrap_or_default()
                         .into(),
                     material: v["material"].as_str().unwrap_or_default().into(),
-                    task: self.task,
+                    task: self.task.filter(|_| v["newChat"] != true),
                     files: if include {
                         self.files.clone()
                     } else {
                         Vec::new()
                     },
-                    workspace: if include {
+                    workspace: if include || self.task.is_some() {
                         v["workspace"].as_str().unwrap_or_default().into()
                     } else {
                         String::new()
@@ -219,8 +222,8 @@ impl App {
                 }
             }
             "manage" if text == "skill preview" => {
-                self.skill_zip = workflow::pick_skill(self.h);
-                let Some(path) = &self.skill_zip else {
+                self.skill_source = workflow::pick_skill(self.h, v["archive"] == true);
+                let Some(path) = &self.skill_source else {
                     self.post(json!({"type":"end","cancelled":true}));
                     return;
                 };
@@ -229,8 +232,8 @@ impl App {
                 }
             }
             "manage" if text.starts_with("skill save ") => {
-                let Some(source) = &self.skill_zip else {
-                    self.web_error("请重新选择技能压缩包。");
+                let Some(source) = &self.skill_source else {
+                    self.web_error("请重新选择要导入的技能。");
                     return;
                 };
                 let upload = json!({"source":source,"metadata":&text["skill save ".len()..]});
@@ -279,9 +282,7 @@ impl App {
                 return;
             }
             "removeImage" => {
-                screen::cancel(self);
-                self.image = None;
-                self.web_files();
+                self.remove_image();
                 return;
             }
             "ocr" => {

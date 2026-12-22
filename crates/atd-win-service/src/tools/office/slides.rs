@@ -122,10 +122,10 @@ fn theme() -> String {
     let fills = fill.repeat(3);
     let effects = "<a:effectStyle><a:effectLst/></a:effectStyle>".repeat(3);
     format!(
-        r#"<a:theme {NS} name="Atd"><a:themeElements>
-<a:clrScheme name="Atd">{colors}</a:clrScheme>
-<a:fontScheme name="Atd"><a:majorFont>{font}</a:majorFont><a:minorFont>{font}</a:minorFont></a:fontScheme>
-<a:fmtScheme name="Atd"><a:fillStyleLst>{fills}</a:fillStyleLst><a:lnStyleLst>{lines}</a:lnStyleLst><a:effectStyleLst>{effects}</a:effectStyleLst><a:bgFillStyleLst>{fills}</a:bgFillStyleLst></a:fmtScheme>
+        r#"<a:theme {NS} name="Piu"><a:themeElements>
+<a:clrScheme name="Piu">{colors}</a:clrScheme>
+<a:fontScheme name="Piu"><a:majorFont>{font}</a:majorFont><a:minorFont>{font}</a:minorFont></a:fontScheme>
+<a:fmtScheme name="Piu"><a:fillStyleLst>{fills}</a:fillStyleLst><a:lnStyleLst>{lines}</a:lnStyleLst><a:effectStyleLst>{effects}</a:effectStyleLst><a:bgFillStyleLst>{fills}</a:bgFillStyleLst></a:fmtScheme>
 </a:themeElements></a:theme>"#
     )
 }

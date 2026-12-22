@@ -6,7 +6,7 @@
   user-select: none;
   overflow: hidden;
   cursor: grab;
-  background-color: color-mix(in srgb, var(--muted) 50%, var(--background));
+  background-color: color-mix(in srgb, var(--sidebar-accent) 52%, var(--card));
   background-image: radial-gradient(
     color-mix(in srgb, var(--ring) 17%, transparent) 1px,
     transparent 1px
@@ -20,7 +20,7 @@
   flex-direction: column;
   background: var(--card);
   border: 1px solid color-mix(in srgb, var(--ring) 13%, var(--border));
-  border-radius: 14px;
+  border-radius: 18px;
   box-shadow: 0 2px 5px var(--input);
 }
 .flow-card[data-type='bot'] {

@@ -109,7 +109,7 @@ impl Run {
         }
         let awaiting_check = self.work.touched && self.work.pending();
         let recovery = &mut self.work.recovery;
-        if name == "search_text" {
+        if name == "grep" {
             recovery.diagnostic_match = if state == "done" {
                 DiagnosticMatch::from_search(args, result, self.work.validation.pytest)
             } else {
@@ -138,7 +138,7 @@ impl Run {
         if self.work.reads > 0 && matches!(name, "edit_file" | "write_file") && state == "done" {
             recovery.test_query = test_query(args, recovery.diagnostic_match.take());
         }
-        let empty = name == "search_text"
+        let empty = name == "grep"
             && (result.starts_with("No matching lines.")
                 || result.starts_with("No literal matches."));
         recovery.empty_queries = if empty {
@@ -146,9 +146,6 @@ impl Run {
         } else {
             0
         };
-        if recovery.empty_queries >= 2 {
-            self.calls.clear();
-        }
 
         let Some(code) = exit else {
             recovery.failures = 0;
@@ -159,7 +156,7 @@ impl Run {
             self.work.missing_commands = 0;
             return;
         };
-        self.work.missing_commands = if name == "bash" && code == 127 {
+        self.work.missing_commands = if matches!(name, "run_terminal" | "bash") && code == 127 {
             self.work.missing_commands.saturating_add(1)
         } else {
             0
@@ -204,7 +201,7 @@ impl Run {
             || recovery.silent >= 2
             || (failed && !signature.is_empty() && signature == recovery.signature);
         recovery.signature = signature;
-        if recovery.pivot {
+        if failed && recovery.pivot {
             self.calls.clear();
         }
     }

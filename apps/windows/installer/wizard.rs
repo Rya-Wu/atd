@@ -36,7 +36,7 @@ fn page(title: &str, description: &str, choices: &[&str], details: &str) -> i32 
     let title = wide(title);
     let body = wide(description);
     let footer = wide(&format!(
-        "Atd  {}    ·    Windows x64    ·    未签名开发版",
+        "Piu  {}    ·    Windows x64    ·    未签名开发版",
         env!("CARGO_PKG_VERSION")
     ));
     let labels: Vec<_> = choices.iter().map(|s| wide(s)).collect();
@@ -57,7 +57,7 @@ fn page(title: &str, description: &str, choices: &[&str], details: &str) -> i32 
             cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
             hInstance: GetModuleHandleW(null()),
             dwFlags: TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_CAN_BE_MINIMIZED,
-            pszWindowTitle: windows_sys::core::w!("Atd"),
+            pszWindowTitle: windows_sys::core::w!("Piu"),
             pszMainInstruction: title.as_ptr(),
             pszContent: body.as_ptr(),
             Anonymous1: TASKDIALOGCONFIG_0 {
@@ -128,16 +128,20 @@ pub fn welcome(root: &Path, ui: Option<&Surface>) -> Choice {
             );
             return Choice::Exit;
         }
-        let action = if existing == target {
-            "修复"
+        let repair = existing.is_some() && existing == target;
+        let (action, backup) = if repair {
+            (
+                "修复",
+                "只替换程序文件，保留旧程序副本，不重复备份用户数据。",
+            )
         } else {
-            "更新"
+            ("更新", "先备份对话和设置，再替换程序文件。")
         };
         if let Some(ui) = ui {
-            let sub = if existing == target {
-                "重新安装当前版本，保留对话、设置和工作区。".into()
+            let sub = if repair {
+                format!("当前版本 {version}。对话、设置和工作区保持不变。")
             } else if version.is_empty() {
-                "重新安装 Atd，保留对话、设置和工作区。".into()
+                "重新安装 Piu，保留对话、设置和工作区。".into()
             } else {
                 format!(
                     "从 {version} 更新至 {}，保留对话、设置和工作区。",
@@ -145,32 +149,29 @@ pub fn welcome(root: &Path, ui: Option<&Surface>) -> Choice {
                 )
             };
             ui.ask(json!({
-                "title": format!("{action} Atd"),
+                "title": format!("{action} Piu"),
                 "verb": action,
                 "sub": sub,
                 "label": "安装位置",
                 "path": path,
-                "note": "请从托盘退出 Atd，并停用浏览器助手。继续前会备份程序和用户数据。",
+                "note": format!("安装程序会自动退出 Piu 并断开浏览器助手。{backup}"),
                 "primary": format!("立即{action}"),
                 "secondary": "稍后再说"
             }))
         } else {
             page(
-                &format!("{action} Atd"),
+                &format!("{action} Piu"),
                 &format!(
-                    "当前版本 {version}   →   {}\n{path}\n\n将保留对话、设置和工作区。请从托盘退出 Atd，并停用浏览器助手。",
+                    "当前版本 {version}   →   {}\n{path}\n\n安装程序会自动退出 Piu 并断开浏览器助手。请留意未保存文档或运行中任务的确认提示。",
                     env!("CARGO_PKG_VERSION")
                 ),
-                &[
-                    &format!("立即{action}\n备份现有版本和用户数据，再替换程序文件"),
-                    "稍后再说",
-                ],
+                &[&format!("立即{action}\n{backup}"), "稍后再说"],
                 "",
             )
         }
     } else if let Some(ui) = ui {
         ui.ask(json!({
-            "title": "安装 Atd",
+            "title": "安装 Piu",
             "verb": "安装",
             "hint": true,
             "label": "安装位置",
@@ -182,7 +183,7 @@ pub fn welcome(root: &Path, ui: Option<&Surface>) -> Choice {
         }))
     } else {
         page(
-            "安装 Atd",
+            "安装 Piu",
             &format!("为当前用户安装，无需管理员权限。\n\n安装位置\n{path}"),
             &[
                 "安装\n添加开始菜单快捷方式和浏览器连接支持",
@@ -202,13 +203,13 @@ pub fn finish(exe: &Path, warnings: &[String], ui: Option<&Surface>) -> bool {
     if let Some(ui) = ui {
         let ok = warnings.is_empty();
         return ui.ask(json!({
-            "title": "Atd 已就绪",
+            "title": "Piu 已就绪",
             "hint": true,
             "label": if ok{"安装完成"}else{"部分系统集成未完成"},
             "tone": if ok{"good"}else{"warn"},
-            "note": if ok{"打开 Atd 后，可在「设置 → 模型」中配置模型连接。"}else{"可以先打开应用，稍后重新运行安装程序修复。"},
+            "note": if ok{"打开 Piu 后，可在「设置 → 模型」中配置模型连接。"}else{"可以先打开应用，稍后重新运行安装程序修复。"},
             "details": format!("{}\n{}",exe.display(),warnings.join("\n")),
-            "primary": "打开 Atd",
+            "primary": "打开 Piu",
             "secondary": "完成"
         }))==100;
     }
@@ -219,16 +220,16 @@ pub fn finish(exe: &Path, warnings: &[String], ui: Option<&Surface>) -> bool {
         "程序已安装，部分系统集成未完成。展开详情查看，可稍后重新运行安装程序修复。"
     };
     page(
-        "Atd 已准备就绪",
+        "Piu 已准备就绪",
         description,
-        &["打开 Atd", "完成"],
+        &["打开 Piu", "完成"],
         &format!("{}\n{}", exe.display(), warnings.join("\n")),
     ) == 100
 }
 pub fn retry(stage: &str, error: &io::Error, details: &str, ui: Option<&Surface>) -> bool {
     let message = match error.raw_os_error() {
-        Some(32 | 33) => "文件仍被使用。请从托盘退出 Atd，停用浏览器助手，稍后再试。".to_owned(),
-        Some(5) => "无法写入安装目录。请检查目录权限和安全软件的拦截记录。".to_owned(),
+        Some(32 | 33) => "文件仍被占用。请关闭使用该文件的程序，再点击重试。".to_owned(),
+        Some(5) => "访问被拒绝。请检查文件权限、程序占用情况和安全软件的拦截记录。".to_owned(),
         Some(112 | 39) => "磁盘空间不足。请为程序和用户数据备份腾出空间，然后重试。".to_owned(),
         _ => error.to_string(),
     };
@@ -259,7 +260,7 @@ impl Progress {
         unsafe {
             let dialog: IProgressDialog =
                 CoCreateInstance(&CLSID_ProgressDialog, None, CLSCTX_INPROC_SERVER)?;
-            dialog.SetTitle(&HSTRING::from("正在安装 Atd"))?;
+            dialog.SetTitle(&HSTRING::from("正在安装 Piu"))?;
             dialog.SetLine(2, &HSTRING::from(root.as_os_str()), true, None)?;
             dialog.StartProgressDialog(
                 None,

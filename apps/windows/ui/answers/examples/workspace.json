@@ -1,0 +1,297 @@
+[
+  {
+    "title": "Download cleanup",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "files",
+            "items": [
+              {
+                "label": "Video.mov",
+                "value": "480 MB"
+              },
+              {
+                "label": "Archive.zip",
+                "value": "230 MB"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Review",
+          "options": ["Video.mov", "Archive.zip"]
+        }
+      ],
+      "submit": "Preview cleanup"
+    }
+  },
+  {
+    "title": "Workspace move",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "breadcrumb",
+            "items": ["Projects", "Studio", "Assets"]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "text",
+          "label": "Destination"
+        }
+      ],
+      "submit": "Preview move"
+    }
+  },
+  {
+    "title": "Batch rename",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "diff",
+            "text": "Studio-018.jpg",
+            "label": "IMG_018.jpg"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "text",
+          "label": "Prefix"
+        }
+      ],
+      "submit": "Preview names"
+    }
+  },
+  {
+    "title": "Repository review",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "code",
+            "text": "pnpm build",
+            "label": "Build command"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "select",
+          "label": "Check",
+          "options": ["Build", "Types", "Lint"]
+        }
+      ],
+      "submit": "Prepare commands"
+    }
+  },
+  {
+    "title": "Bug triage",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "tags",
+            "items": ["Desktop", "Crash", "High priority"]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "textarea",
+          "label": "Reproduction"
+        }
+      ],
+      "submit": "Draft issue"
+    }
+  },
+  {
+    "title": "Backup strategy",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "notice",
+            "text": "No remote copy is configured.",
+            "label": "Local only"
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "one",
+          "label": "Destination",
+          "options": ["External disk", "Archive"]
+        }
+      ],
+      "submit": "Draft backup plan"
+    }
+  },
+  {
+    "title": "Sync conflicts",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "comparison",
+            "items": [
+              {
+                "label": "Local",
+                "value": "Edited today"
+              },
+              {
+                "label": "Remote",
+                "value": "Newer comments"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "one",
+          "label": "Keep",
+          "options": ["Local", "Remote", "Both"]
+        }
+      ],
+      "submit": "Preview resolution"
+    }
+  },
+  {
+    "title": "Project onboarding",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "steps",
+            "items": [
+              {
+                "label": "Install",
+                "value": "Dependencies"
+              },
+              {
+                "label": "Run",
+                "value": "Local build"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "url",
+          "label": "Repository"
+        }
+      ],
+      "submit": "Adapt guide"
+    }
+  },
+  {
+    "title": "Export assets",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "files",
+            "items": [
+              {
+                "label": "Logo",
+                "value": "SVG"
+              },
+              {
+                "label": "Header",
+                "value": "PNG"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "select",
+          "label": "Format",
+          "options": ["SVG", "PNG", "WebP"]
+        }
+      ],
+      "submit": "Prepare export"
+    }
+  },
+  {
+    "title": "Folder permissions",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "table",
+            "filter": "Filter rows",
+            "sort": "Sort by value",
+            "items": [
+              {
+                "label": "Design",
+                "value": "Edit"
+              },
+              {
+                "label": "Support",
+                "value": "Read"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "grid",
+          "label": "Access",
+          "rows": [
+            {
+              "label": "Design",
+              "value": "Edit"
+            },
+            {
+              "label": "Support",
+              "value": "Read"
+            }
+          ]
+        }
+      ],
+      "submit": "Review permissions"
+    }
+  }
+]

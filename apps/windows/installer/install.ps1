@@ -12,11 +12,18 @@ $ErrorActionPreference = 'Stop'
 $manifestHash = '@MANIFEST_SHA256@'
 $names = @('atd-win-host.exe','atd-win-service.exe')
 $payload = $names + @('manifest.json','install.ps1')
-$browserFiles = @('browser-host.json','browser-extension/manifest.json','browser-extension/background.js',
-                  'browser-extension/page.js','browser-extension/popup.html','browser-extension/popup.js','browser-extension/style.css')
 $extras = @('LICENSE','THIRD-PARTY.txt','README.md','release/README.md','perf/README.md')
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AtdWin'
 $channel = if ($Development) { 'development' } else { 'signed' }
+
+function Get-BrowserFiles($Manifest) {
+    @('browser-host.json','browser-extension/manifest.json','browser-extension/background.js',
+      'browser-extension/page.js','browser-extension/popup.html','browser-extension/popup.js','browser-extension/style.css')
+    # Older installations and rollback snapshots predate the extension icons.
+    if ($Manifest.files.PSObject.Properties['browser-extension/icon-128.png']) {
+        @('browser-extension/icon-16.png','browser-extension/icon-32.png','browser-extension/icon-64.png','browser-extension/icon-128.png')
+    }
+}
 
 function Assert-Trusted([string] $File) {
     if ($Development) { return }
@@ -58,7 +65,7 @@ function Read-Package([string] $Folder) {
     $artifacts = $required
     if ($manifest.files.PSObject.Properties['browser-host.json'] -or [version]$manifest.version -ge [version]'0.1.18') {
         Assert-Plain (Join-Path $Folder 'browser-extension')
-        $artifacts += $browserFiles
+        $artifacts += (Get-BrowserFiles $manifest)
     }
     foreach ($name in $artifacts) {
         $file = Join-Path $Folder $name
@@ -71,17 +78,32 @@ function Read-Package([string] $Folder) {
     return [version]$manifest.version
 }
 
-function Copy-Tree([string] $Source,[string] $Destination,[bool] $DataRoot = $true) {
+function Copy-Tree([string] $Source,[string] $Destination,[bool] $DataRoot = $true,$ProgressState = $null) {
     Assert-Plain $Source
     [void][IO.Directory]::CreateDirectory($Destination)
+    $outer = $null -eq $ProgressState
+    if ($outer) {
+        $ProgressState = @{Files=0; Bytes=0L; Clock=[Diagnostics.Stopwatch]::StartNew()}
+        Write-Progress -Activity 'Copying Piu data' -Status 'Preparing files'
+    }
     foreach ($item in Get-ChildItem -Force -LiteralPath $Source) {
         # Skip only the host-owned WebView2 profile, never nested user folders.
         if ($DataRoot -and $item.PSIsContainer -and $item.Name -ieq 'WebView2') { continue }
         Assert-Plain $item.FullName
         $target = Join-Path $Destination $item.Name
-        if ($item.PSIsContainer) { Copy-Tree $item.FullName $target $false }
-        else { [IO.File]::Copy($item.FullName,$target) }
+        if ($item.PSIsContainer) { Copy-Tree $item.FullName $target $false $ProgressState }
+        else {
+            [IO.File]::Copy($item.FullName,$target)
+            $ProgressState.Files++
+            $ProgressState.Bytes += $item.Length
+            if ($ProgressState.Clock.ElapsedMilliseconds -ge 500) {
+                $status = '{0} files copied ({1:N1} MB)' -f $ProgressState.Files,($ProgressState.Bytes / 1MB)
+                Write-Progress -Activity 'Copying Piu data' -Status $status
+                $ProgressState.Clock.Restart()
+            }
+        }
     }
+    if ($outer) { Write-Progress -Activity 'Copying Piu data' -Completed }
 }
 
 function Update-Shortcut {
@@ -99,7 +121,7 @@ function Register-Uninstaller {
     if (!(Test-Path -LiteralPath $powershell)) { $powershell = Join-Path $PSHOME 'pwsh.exe' }
     $command = '"' + $powershell + '" -NoProfile -ExecutionPolicy RemoteSigned -File "' + $scriptPath + '" -Action Uninstall ' + $mode
     [void](New-Item -Path $uninstallKey -Force)
-    $values = @{DisplayName='Atd'; DisplayVersion=$version.ToString(); DisplayIcon=$exe; UninstallString=$command; InstallLocation=$active}
+    $values = @{DisplayName='Piu'; DisplayVersion=$version.ToString(); DisplayIcon=$exe; UninstallString=$command; InstallLocation=$active}
     foreach ($item in $values.GetEnumerator()) {
         [void](New-ItemProperty -LiteralPath $uninstallKey -Name $item.Key -Value $item.Value -PropertyType String -Force)
     }
@@ -118,7 +140,7 @@ function Update-FileMenus {
             try {
                 $verb.SetValue('MultiSelectModel','Single')
                 $verb.SetValue('Icon','"'+$exe+'",0')
-                $verb.SetValue('MUIVerb','Atd')
+                $verb.SetValue('MUIVerb','Piu')
                 $cmd = $verb.CreateSubKey('command')
                 try { $cmd.SetValue('', '"'+$exe+'"'+$fileArgs) } finally { $cmd.Dispose() }
             } finally { $verb.Dispose() }
@@ -130,7 +152,7 @@ function Update-FileMenus {
             @{ Verb='ProcessText'; Args=' --selection-text "%1"'; Extensions=@('txt','md','markdown','json','csv','tsv','log','xml','yaml','yml','js','ts','jsx','tsx','py','rs','sql','html','css') }
         )
         # Keep the script ASCII for Windows PowerShell 5.1 without a UTF-8 BOM.
-        $label = [regex]::Unescape('\u7528 Atd \u7ffb\u8bd1\u6216\u89e3\u91ca')
+        $label = [regex]::Unescape('\u7528 Piu \u7ffb\u8bd1\u6216\u89e3\u91ca')
         foreach ($menu in $menus) {
             $command = '"' + $exe + '"' + $menu.Args
             foreach ($extension in $menu.Extensions) {
@@ -148,7 +170,7 @@ function Update-FileMenus {
             }
         }
     } catch {
-        Write-Warning "Could not update the Atd file menus. $_"
+        Write-Warning "Could not update the Piu file menus. $_"
     }
 }
 
@@ -169,6 +191,7 @@ function Update-BrowserHost {
 function Resolve-InstallDirectory {
     $default = Join-Path $env:LOCALAPPDATA 'Programs\AtdWin'
     if (-not (Test-Path -LiteralPath (Join-Path $default 'current'))) { $default = Join-Path $env:LOCALAPPDATA 'Programs\Atd' }
+    if (-not (Test-Path -LiteralPath (Join-Path $default 'current'))) { $default = Join-Path $env:LOCALAPPDATA 'Programs\Piu' }
     $registered = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name InstallLocation -ErrorAction SilentlyContinue
     $found = if ($registered) { [IO.Path]::GetDirectoryName($registered) } else { $default }
     if ($registered -and [IO.Path]::GetFileName($registered) -ne 'current') { throw 'Invalid installation record.' }
@@ -179,8 +202,9 @@ function Resolve-InstallDirectory {
         [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)).DriveType -ne 'Fixed') {
         throw 'Choose a folder on a local fixed drive.'
     }
-    foreach ($name in @('AtdWin','AtdWin-Backups','AtdWin-Work')) {
-        $excluded = (Join-Path $env:LOCALAPPDATA $name) + '\'
+    $reserved = @('AtdWin','AtdWin-Backups','AtdWin-Work') | ForEach-Object { Join-Path $env:LOCALAPPDATA $_ }
+    foreach ($directory in @($reserved) + $piu) {
+        $excluded = $directory + '\'
         if (($path + '\').StartsWith($excluded,[StringComparison]::OrdinalIgnoreCase) -or
             $excluded.StartsWith(($path + '\'),[StringComparison]::OrdinalIgnoreCase)) {
             throw 'Keep the application separate from its data and work directories.'
@@ -201,13 +225,13 @@ function Resolve-InstallDirectory {
 
 function Invoke-Change {
     if (Get-Process -Name 'atd-win-host','atd-win-service' -ErrorAction SilentlyContinue) {
-        throw 'Exit Atd and disconnect the browser extension first.'
+        throw 'Exit Piu and disconnect the browser extension first.'
     }
-    foreach ($item in @($root,$active,$history,$data,$dataHistory,$shortcut)) { Assert-Plain $item }
+    foreach ($item in @($root,$active,$history,$data,$dataHistory,$piu,$shortcut)) { Assert-Plain $item }
     $existing = Test-Path -LiteralPath $active
     if ($existing) { $oldVersion = Read-Package $active }
     if ($Action -eq 'Uninstall') {
-        if (!$existing) { throw 'Atd is not installed.' }
+        if (!$existing) { throw 'Piu is not installed.' }
         $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
         $command = Get-ItemPropertyValue -LiteralPath $run -Name Atd -ErrorAction SilentlyContinue
         if ($command -eq ('"' + $exe + '" --tray')) { Remove-ItemProperty -LiteralPath $run -Name Atd }
@@ -215,7 +239,7 @@ function Invoke-Change {
         Update-BrowserHost
         $remove = $payload + $extras + @('WebView2Loader.dll')
         $package = [IO.File]::ReadAllText((Join-Path $active 'manifest.json')) | ConvertFrom-Json
-        if ($package.files.PSObject.Properties['browser-host.json']) { $remove += $browserFiles }
+        if ($package.files.PSObject.Properties['browser-host.json']) { $remove += (Get-BrowserFiles $package) }
         foreach ($name in $remove) {
             $path = Join-Path $active $name
             Assert-Plain (Split-Path $path -Parent)
@@ -236,10 +260,11 @@ function Invoke-Change {
         }
         if (!(Get-ChildItem -LiteralPath $active -Force)) { [IO.Directory]::Delete($active) }
         Update-FileMenus
-        Write-Output "Removed active binaries. Retained user data, credentials and recovery copies in $root, $data and $dataHistory."
+        Write-Output "Removed active binaries. Retained user data, credentials and recovery copies in $root, $piu, $data and $dataHistory."
         return
     }
     $source = $PSScriptRoot
+    $appOnly = $false
     if ($Action -eq 'Rollback') {
         if (!$Snapshot -or !$existing) { throw 'Rollback requires an installation and a snapshot ID.' }
         $restore = Join-Path $history $Snapshot
@@ -247,8 +272,14 @@ function Invoke-Change {
         $source = Join-Path $restore 'app'
         $version = Read-Package $source
         if (!(Test-Path -LiteralPath (Join-Path $restore 'complete'))) { throw 'Incomplete snapshot.' }
+        $appOnly = Test-Path -LiteralPath (Join-Path $restore 'app-only')
+        if ($appOnly -and $version -ne $oldVersion) {
+            throw 'This snapshot contains only application files. Select a full upgrade snapshot to change versions.'
+        }
     } elseif ($existing -and $version -lt $oldVersion) {
         throw 'Use the same or a newer package, or select a rollback snapshot.'
+    } elseif ($existing -and $version -eq $oldVersion) {
+        $appOnly = $true
     }
 
     $id = [guid]::NewGuid().ToString('N')
@@ -258,7 +289,7 @@ function Invoke-Change {
     $metadata = [IO.File]::ReadAllText((Join-Path $source 'manifest.json')) | ConvertFrom-Json
     if ($metadata.files.PSObject.Properties['WebView2Loader.dll']) { $copy += 'WebView2Loader.dll' }
     if ($metadata.files.PSObject.Properties['browser-host.json']) {
-        $copy += $browserFiles
+        $copy += (Get-BrowserFiles $metadata)
         [void][IO.Directory]::CreateDirectory((Join-Path $stage 'browser-extension'))
     }
     foreach ($name in $copy) { [IO.File]::Copy((Join-Path $source $name),(Join-Path $stage $name)) }
@@ -284,25 +315,51 @@ function Invoke-Change {
     # Keep data snapshots on the local profile volume. The application may be installed on a different drive.
     $savedData = Join-Path $dataHistory $id
     $restoreData = Join-Path $dataHistory "restore-$id"
+    $savedPiu = Join-Path $dataHistory "$id-piu"
+    $restorePiu = Join-Path $env:USERPROFILE ".piu-restore-$id"
     $wasPresent = Test-Path -LiteralPath $data
+    $restoreUserData = $Action -eq 'Rollback' -and !$appOnly
     if ($existing) {
         [void][IO.Directory]::CreateDirectory($saved)
-        [void][IO.Directory]::CreateDirectory($dataHistory)
-        if ($wasPresent -and $Action -ne 'Rollback') { Copy-Tree $data $savedData }
+        if ($appOnly) {
+            [IO.File]::WriteAllText((Join-Path $saved 'app-only'),'')
+            Write-Output 'Saving the previous application only. User data stays in place.'
+        } else {
+            [void][IO.Directory]::CreateDirectory($dataHistory)
+        }
+        if (!$appOnly -and !$restoreUserData -and $wasPresent) { Copy-Tree $data $savedData }
     }
-    if ($Action -eq 'Rollback') {
+    if ($restoreUserData) {
         $oldData = Join-Path $dataHistory $Snapshot
         if (!(Test-Path -LiteralPath $oldData)) { $oldData = Join-Path $restore 'data' }
         if (Test-Path -LiteralPath $oldData) { Copy-Tree $oldData $restoreData }
+        $oldPiu = Join-Path $dataHistory "$Snapshot-piu"
+        if (Test-Path -LiteralPath $oldPiu) { Copy-Tree $oldPiu $restorePiu $false }
     }
+    $restoreProfile = $restoreUserData -and (Test-Path -LiteralPath $restorePiu)
+    $sameVolume = [IO.Path]::GetPathRoot($piu) -eq [IO.Path]::GetPathRoot($savedPiu)
+    $previousPiu = if ($sameVolume) { $savedPiu } else { Join-Path $env:USERPROFILE ".piu-previous-$id" }
+    if ($existing -and !$appOnly -and !$restoreProfile -and (Test-Path -LiteralPath $piu)) { Copy-Tree $piu $savedPiu $false }
     $switched = $false
     $restored = $false
+    $movedPiu = $false
+    $restoredPiu = $false
     try {
         if ($existing) { [IO.Directory]::Move($active,$previous) }
-        if ($Action -eq 'Rollback' -and (Test-Path -LiteralPath $restoreData)) {
+        if ($restoreUserData -and (Test-Path -LiteralPath $restoreData)) {
             if ($wasPresent) { [IO.Directory]::Move($data,$savedData) }
             [IO.Directory]::Move($restoreData,$data)
             $restored = $true
+        }
+        # Stage on the profile volume even when LOCALAPPDATA is redirected.
+        if ($restoreProfile) {
+            if (Test-Path -LiteralPath $piu) {
+                [IO.Directory]::Move($piu,$previousPiu)
+                $movedPiu = $true
+                if (!$sameVolume) { Copy-Tree $previousPiu $savedPiu $false }
+            }
+            [IO.Directory]::Move($restorePiu,$piu)
+            $restoredPiu = $true
         }
         [IO.Directory]::Move($stage,$active)
         $switched = $true
@@ -315,8 +372,10 @@ function Invoke-Change {
         }
     } catch {
         if ($switched) { [IO.Directory]::Move($active,$stage) }
+        if ($restoredPiu) { [IO.Directory]::Move($piu,$restorePiu) }
+        if ($movedPiu) { [IO.Directory]::Move($previousPiu,$piu) }
         if ($restored) { [IO.Directory]::Move($data,$restoreData) }
-        if ($Action -eq 'Rollback' -and (Test-Path -LiteralPath $savedData)) { [IO.Directory]::Move($savedData,$data) }
+        if ($restoreUserData -and (Test-Path -LiteralPath $savedData)) { [IO.Directory]::Move($savedData,$data) }
         if (Test-Path -LiteralPath $previous) { [IO.Directory]::Move($previous,$active) }
         if ($existing) {
             $version = $oldVersion
@@ -329,8 +388,13 @@ function Invoke-Change {
         Update-BrowserHost
         throw
     }
+    # Only redirected profiles needed an extra copy on the original volume.
+    if ($movedPiu -and !$sameVolume) {
+        try { [IO.Directory]::Delete($previousPiu,$true) }
+        catch { Write-Warning "Retained the extra rollback copy at $previousPiu." }
+    }
     Update-FileMenus
-    Write-Output "Installed Atd $version at $active"
+    Write-Output "Installed Piu $version at $active"
     if (Test-Path -LiteralPath (Join-Path $active 'browser-host.json')) {
         Write-Output "Chrome or Edge > Extensions > Developer mode > Load unpacked > $(Join-Path $active 'browser-extension')"
     }
@@ -340,13 +404,14 @@ $version = Read-Package $PSScriptRoot
 if ($Action -eq 'Verify') { Write-Output "Verified $version $channel"; return }
 if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or
     [Environment]::OSVersion.Version.Build -lt 19045) { throw 'Use 64-bit PowerShell on Windows 10 22H2 x64 or later.' }
+$piu = Join-Path $env:USERPROFILE '.piu'
 $root = Resolve-InstallDirectory
 $active = Join-Path $root 'current'
 $exe = Join-Path $active 'atd-win-host.exe'
 $data = Join-Path $env:LOCALAPPDATA 'AtdWin'
 $history = Join-Path $root 'snapshots'
 $dataHistory = Join-Path $env:LOCALAPPDATA 'AtdWin-Backups'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Atd.lnk'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Piu.lnk'
 Assert-Plain $root
 [void][IO.Directory]::CreateDirectory($root)
 Assert-Plain (Join-Path $root 'install.lock')

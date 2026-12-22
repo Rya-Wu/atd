@@ -1,10 +1,14 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod backup;
 mod payload;
+mod progress;
 
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
 mod location;
+#[cfg(windows)]
+mod shutdown;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]
@@ -34,7 +38,8 @@ fn main() -> std::io::Result<()> {
             }
         }
     }
-    payload::deploy(staging.path(), &data, |s| println!("{s}"))?;
+    let profile = staging.path().join(".piu");
+    payload::deploy(staging.path(), &data, &profile, |s| println!("{s}"))?;
     println!(
         "Verified {:?}",
         payload::version(&std::fs::read(

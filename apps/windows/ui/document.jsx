@@ -3,12 +3,6 @@ import { ScrollArea } from '@atd/ui/components/scroll-area';
 import { Button } from './hint-button';
 import { Textarea } from '@atd/ui/components/textarea';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@atd/ui/components/tooltip';
-import {
   Eye,
   PenLine,
   Maximize2,
@@ -37,12 +31,11 @@ export function DocumentPane({
   change,
   propose,
   busy,
-  locked,
   canSplit,
   feedback,
   visible,
   children,
-  onNew,
+  stop,
   comment,
 }) {
   const editor = useDocumentEditor(page, setPage, change, propose);
@@ -50,7 +43,7 @@ export function DocumentPane({
   const tools = useDocumentActions(page, editor, comment);
   const { body, reading, annotation } = page;
   const generating = feedback?.generating && !review;
-  const canEdit = !busy && !locked && !review;
+  const canEdit = !busy && !review;
   const resume = annotation?.note && !tools.popup;
   function save() {
     if (!busy && !review) post('save', body);
@@ -63,87 +56,62 @@ export function DocumentPane({
     preview(false);
   }
   const action = (Icon, label, onClick, disabled = false) => (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-        >
-          <Icon />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}>
+      <Icon />
+    </Button>
   );
 
   return (
-    <section
-      data-document=""
-      aria-label="文档"
-      className="@container flex h-full min-w-0 flex-col bg-background"
-    >
-      <TooltipProvider delayDuration={400}>
-        <header className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-sidebar px-3 py-2 text-sm text-muted-foreground">
-          <h1 className="mr-auto flex min-w-0 flex-1 items-center gap-2 font-medium text-foreground">
-            <FilePicker file={page} />
-            {body !== page.saved && (
-              <span className="shrink-0 text-xs text-status-amber">未保存</span>
-            )}
-          </h1>
-          {action(FolderOpen, '打开文档', open, busy)}
-          {action(Save, '另存为', save, busy || !!review)}
-          {!review && (
-            <div className="order-last flex w-full items-center gap-1 @lg:order-none @lg:w-auto">
-              {action(Undo2, '撤销修改', () => travel(true), !canUndo)}
-              {action(Redo2, '重做', () => travel(false), !canRedo)}
-              <Button
-                size="sm"
-                variant={resume ? 'secondary' : 'ghost'}
-                className="ml-auto text-foreground"
-                title="AI 编辑 · Ctrl + K"
-                aria-keyshortcuts="Control+k"
-                onClick={tools.begin}
-                disabled={!canEdit}
-              >
-                <Sparkles className={resume ? 'text-ring' : undefined} />
-                {resume ? '继续修改' : 'AI 编辑'}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!body && !reading}
-                onClick={() => patch({ reading: !reading, typing: null })}
-              >
-                {reading ? <PenLine /> : <Eye />}
-                {reading ? '原文' : '预览'}
-              </Button>
-            </div>
+    <section data-document="" aria-label="文档" className="@container flex h-full min-w-0 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-1 px-3 py-2 text-sm text-muted-foreground">
+        <h1 className="mr-auto flex min-w-0 flex-1 items-center gap-2 font-medium text-foreground">
+          <FilePicker file={page} />
+          {body !== page.saved && (
+            <span className="shrink-0 text-xs text-status-amber">未保存</span>
           )}
-          {canSplit &&
-            action(wide ? Minimize2 : Maximize2, wide ? '还原文档宽度' : '展开文档', () =>
-              enlarge(!wide),
-            )}
-          {action(X, '收起文档', close)}
-        </header>
-      </TooltipProvider>
-      {locked && (
-        <div className="flex items-center justify-between gap-2 bg-muted px-3 py-1 text-xs">
-          当前对话只读
-          <Button variant="outline" size="xs" disabled={busy} onClick={onNew}>
-            新对话
-          </Button>
-        </div>
-      )}
+        </h1>
+        {action(FolderOpen, '打开文档', open, busy)}
+        {action(Save, '另存为', save, busy || !!review)}
+        {!review && (
+          <div className="order-last flex w-full items-center gap-1 @lg:order-none @lg:w-auto">
+            {action(Undo2, '撤销修改', () => travel(true), !canUndo)}
+            {action(Redo2, '重做', () => travel(false), !canRedo)}
+            <Button
+              size="sm"
+              variant={resume ? 'secondary' : 'ghost'}
+              className="ml-auto text-foreground"
+              title="AI 编辑 · Ctrl + K"
+              aria-keyshortcuts="Control+k"
+              onClick={tools.begin}
+              disabled={!canEdit}
+            >
+              <Sparkles className={resume ? 'text-ring' : undefined} />
+              {resume ? '继续修改' : 'AI 编辑'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!body && !reading}
+              onClick={() => patch({ reading: !reading, typing: null })}
+            >
+              {reading ? <PenLine /> : <Eye />}
+              {reading ? '原文' : '预览'}
+            </Button>
+          </div>
+        )}
+        {canSplit &&
+          action(wide ? Minimize2 : Maximize2, wide ? '还原文档宽度' : '展开文档', () =>
+            enlarge(!wide),
+          )}
+        {action(X, '收起文档', close)}
+      </header>
       {feedback && (generating || feedback.text || children) && (
         <div className="grid max-h-1/3 min-h-0 gap-2 overflow-auto border-b bg-sidebar px-3 py-2">
           {generating && (
             <output className="flex items-center gap-2 text-xs">
               <Spinner />
               {feedback.edit ? '正在改写选区…' : '正在生成回复…'}
-              <Button className="ml-auto" size="xs" variant="outline" onClick={feedback.stop}>
+              <Button className="ml-auto" size="xs" variant="outline" onClick={stop}>
                 停止
               </Button>
             </output>
@@ -177,7 +145,7 @@ export function DocumentPane({
               propose(null);
               tools.revise(event);
             }}
-            stop={() => post('stop')}
+            stop={stop}
           />
         ) : reading ? (
           <ScrollArea

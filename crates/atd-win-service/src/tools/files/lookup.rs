@@ -1,13 +1,10 @@
-use super::ranking::{matches_in, pattern};
+mod scan;
+use super::ranking::pattern;
 use super::{change::SOURCE, public_file, revision, target};
 use crate::tools::arg;
+pub(in crate::tools) use scan::search;
 use serde_json::Value;
-use std::{
-    collections::BinaryHeap,
-    fs::{self, File},
-    io::Read,
-    path::Path,
-};
+use std::{fs::File, io::Read, path::Path};
 
 type Lines = Option<(usize, usize)>;
 
@@ -54,11 +51,27 @@ fn source(file: File, remaining: &mut usize) -> Result<String, String> {
 pub(in crate::tools) fn read_lines(file: File, start: usize, end: usize) -> Result<String, String> {
     let mut budget = SOURCE;
     let text = source(file, &mut budget)?;
+    excerpt(&text, start, end)
+}
+
+pub(in crate::tools) fn excerpts(
+    file: File,
+    ranges: &[(usize, usize)],
+) -> Result<Vec<Result<String, String>>, String> {
+    let mut budget = SOURCE;
+    let text = source(file, &mut budget)?;
+    Ok(ranges
+        .iter()
+        .map(|&(start, end)| excerpt(&text, start, end))
+        .collect())
+}
+
+fn excerpt(text: &str, start: usize, end: usize) -> Result<String, String> {
     let mut out = String::new();
     for (i, line) in text.split_inclusive('\n').enumerate().skip(start - 1) {
         if i >= end || out.len() + line.len() > 16 * 1024 {
             if out.is_empty() {
-                return Err("Line exceeds 16 KiB. Refine with search_text.".into());
+                return Err("Line exceeds 16 KiB. Refine with grep.".into());
             }
             out.push_str(&format!("\n[More lines from {}]", i + 1));
             break;
@@ -100,7 +113,7 @@ fn scope<'a>(root: &Path, dir: &Path, args: &'a Value) -> Result<(super::Local, 
         .iter()
         .any(|s| excluded(&s.to_string_lossy()))
     {
-        return Err("Dot-prefixed and build paths are excluded from search_text".into());
+        return Err("Dot-prefixed and build paths are excluded from grep".into());
     }
     let _guard = local.open().map_err(|e| {
         format!("{e}. Check the path with find_files, or omit path to search the whole workspace.")
@@ -119,10 +132,28 @@ pub(in crate::tools) fn search_preview(
         &local.open()?,
         query,
         pattern(args, query)?.is_some(),
+        context_lines(args)?,
     )
 }
 
-fn description(path: &Path, file: &File, query: &str, regex: bool) -> Result<String, String> {
+fn context_lines(args: &Value) -> Result<usize, String> {
+    match args.get("context_lines") {
+        None => Ok(0),
+        Some(v) => v
+            .as_u64()
+            .filter(|n| *n <= 8)
+            .map(|n| n as usize)
+            .ok_or_else(|| "context_lines must be between 0 and 8".into()),
+    }
+}
+
+fn description(
+    path: &Path,
+    file: &File,
+    query: &str,
+    regex: bool,
+    context: usize,
+) -> Result<String, String> {
     let scope = if file.metadata().map_err(|e| e.to_string())?.is_dir() {
         "directory recursively".into()
     } else {
@@ -133,144 +164,13 @@ fn description(path: &Path, file: &File, query: &str, regex: bool) -> Result<Str
     } else {
         "literal (lowercase queries ignore ASCII case)"
     };
+    let nearby = if context == 0 {
+        String::new()
+    } else {
+        format!(" with {context} surrounding lines on each side")
+    };
     Ok(format!(
-        "Search {scope} {} for {mode} {query:?} and send matching UTF-8 lines to the model",
+        "Search {scope} {} for {mode} {query:?} and send matching UTF-8 lines{nearby} to the model",
         path.display()
     ))
-}
-
-pub(in crate::tools) fn search(
-    dir: &Path,
-    root: &Path,
-    name: &str,
-    args: &Value,
-    approved: &str,
-) -> Result<String, String> {
-    let content = name == "search_text";
-    let (start, query) = if content {
-        scope(root, dir, args)?
-    } else {
-        (public_file(root, dir)?, arg(args, "query")?)
-    };
-    let regex = if content { pattern(args, query)? } else { None };
-    let lower = query.to_lowercase();
-    let mut hits = Vec::new();
-    let mut ranked = BinaryHeap::new();
-    let mut truncated = false;
-    let mut stack = vec![start.path.clone()];
-    let mut skipped = 0;
-    let mut inspected = 0;
-    let mut remaining = 32 * 1024 * 1024;
-    while let Some(path) = stack.pop() {
-        // Keep the verified directory chain alive until enumeration finishes.
-        let Ok(local) = public_file(&path, dir) else {
-            skipped += 1;
-            continue;
-        };
-        let Ok(file) = local.open() else {
-            skipped += 1;
-            continue;
-        };
-        if content && path == start.path {
-            crate::tools::confirm(
-                approved,
-                &description(&path, &file, query, regex.is_some())?,
-            )?;
-        }
-        if file.metadata().map_err(|e| e.to_string())?.is_file() {
-            if !content {
-                skipped += 1;
-                continue;
-            }
-            let rel = path
-                .strip_prefix(root)
-                .map_err(|e| e.to_string())?
-                .to_string_lossy();
-            match source(file, &mut remaining) {
-                Ok(text) => {
-                    truncated |= matches_in(&text, &rel, query, regex.as_ref(), &mut ranked)
-                }
-                Err(_) => skipped += 1,
-            }
-        } else {
-            let Ok(entries) = fs::read_dir(&path) else {
-                skipped += 1;
-                continue;
-            };
-            for item in entries {
-                if inspected >= 4096 || hits.len() >= 100 {
-                    truncated = true;
-                    break;
-                }
-                inspected += 1;
-                let Ok(entry) = item else {
-                    skipped += 1;
-                    continue;
-                };
-                let child = entry.path();
-                let rel = child
-                    .strip_prefix(root)
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy();
-                let Ok(kind) = entry.file_type() else {
-                    skipped += 1;
-                    continue;
-                };
-                if kind.is_symlink()
-                    || rel.len() > 4096
-                    || !content && target(root, &rel, dir).and_then(|x| x.open()).is_err()
-                {
-                    skipped += 1;
-                    continue;
-                }
-                if content {
-                    if excluded(&entry.file_name().to_string_lossy()) {
-                        skipped += 1;
-                        continue;
-                    }
-                } else if rel.to_lowercase().contains(&lower) {
-                    hits.push(rel.into_owned())
-                }
-                if kind.is_dir() || content && kind.is_file() {
-                    stack.push(child);
-                }
-            }
-        }
-        if content && remaining == 0 {
-            truncated = true;
-            break;
-        }
-    }
-    for hit in ranked.into_sorted_vec() {
-        hits.push(format!("{}:{}: {}", hit.path, hit.line, hit.snippet));
-    }
-    if truncated {
-        hits.push("[Truncated. Narrow the search path or query.]".into());
-    }
-    if hits.is_empty() {
-        let hint = if content
-            && regex.is_none()
-            && query.contains(".*")
-            && args.get("regex").is_none()
-        {
-            // Suggest a fresh request. The approved literal search cannot silently
-            // become a regular expression, or search a wider directory.
-            let mut example = serde_json::json!({"query": query, "regex": true});
-            if let Some(path) = args.get("path") {
-                example["path"] = path.clone();
-            }
-            format!(
-                "No literal matches. For a pattern, request search_text with {example}. Otherwise use a single identifier."
-            )
-        } else if content {
-            "No matching lines. Try a shorter query or omit path.".to_owned()
-        } else {
-            "No paths found. Search code with search_text using only query.".to_owned()
-        };
-        hits.push(hint);
-    }
-    hits.push(format!(
-        "[Skipped {skipped} excluded, oversized or unavailable entries]"
-    ));
-    Ok(hits.join("\n"))
 }

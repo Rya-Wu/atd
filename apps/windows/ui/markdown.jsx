@@ -72,7 +72,7 @@ function CodeFence({ children, className }) {
   // Remove the single newline Markdown adds to a fenced block, preserving indentation.
   const source = typeof children === 'string' ? children.replace(/\n$/, '') : null;
   const label = className?.replace(/^language-/, '') || '代码';
-  const flow = label === 'flowchart' && !incomplete;
+  const flow = label.toLowerCase() === 'flowchart' && !incomplete;
   const canFold = !flow && !incomplete && source?.includes('\n');
   const folded = canFold && preview?.source === source ? preview : null;
   const code = (
@@ -84,40 +84,38 @@ function CodeFence({ children, className }) {
   );
   return (
     <div className="min-w-0 rounded-xl bg-muted" dir="ltr">
-      <div className="flex min-h-8 items-center gap-2 px-3 pt-1 text-xs text-muted-foreground select-none">
-        <span className="mr-auto truncate font-mono" title={label}>
-          {flow ? '流程图' : label}
-        </span>
-        {failed && <output className="text-destructive">请选中代码后按 Ctrl+C</output>}
-        {canFold && (
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-pressed={!!folded}
-            onClick={() => setPreview(folded ? null : foldCode(source, label))}
-          >
-            {folded ? '换行格式化' : '折叠为一行'}
+      {!flow && (
+        <div className="flex min-h-8 items-center gap-2 px-3 pt-1 text-xs text-muted-foreground select-none">
+          <span className="mr-auto truncate font-mono" title={label}>
+            {label}
+          </span>
+          {failed && <output className="text-destructive">请选中代码后按 Ctrl+C</output>}
+          {canFold && (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-pressed={!!folded}
+              onClick={() => setPreview(folded ? null : foldCode(source, label))}
+            >
+              {folded ? '换行格式化' : '折叠为一行'}
+            </Button>
+          )}
+          <Button asChild variant="ghost" size="icon-xs">
+            <CodeBlockCopyButton
+              title=""
+              key={folded ? 'folded' : 'expanded'}
+              code={folded?.copy ?? source}
+              disabled={incomplete || !source}
+              aria-label={folded && folded.copy !== source ? '复制单行 JSON' : '复制代码'}
+              onCopy={() => {
+                setFailed(false);
+                post('clipboardUsed');
+              }}
+              onError={() => setFailed(true)}
+            />
           </Button>
-        )}
-        <Button
-          asChild
-          variant="ghost"
-          size="icon-xs"
-          title={folded && folded.copy !== source ? '复制单行 JSON' : '复制代码'}
-        >
-          <CodeBlockCopyButton
-            key={folded ? 'folded' : 'expanded'}
-            code={folded?.copy ?? source}
-            disabled={incomplete || !source}
-            aria-label={folded && folded.copy !== source ? '复制单行 JSON' : '复制代码'}
-            onCopy={() => {
-              setFailed(false);
-              post('clipboardUsed');
-            }}
-            onError={() => setFailed(true)}
-          />
-        </Button>
-      </div>
+        </div>
+      )}
       {flow && <Flowchart source={source} />}
       {flow ? (
         <details>

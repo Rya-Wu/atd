@@ -1,0 +1,373 @@
+[
+  {
+    "title": "Cart review",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "receipt",
+            "items": [
+              {
+                "label": "Desk",
+                "value": "120"
+              },
+              {
+                "label": "Shipping",
+                "value": "10"
+              },
+              {
+                "label": "Total",
+                "value": "130"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "Quantity"
+        }
+      ],
+      "submit": "Update cart"
+    }
+  },
+  {
+    "title": "Laptop shortlist",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "comparison",
+            "items": [
+              {
+                "label": "Air",
+                "value": "Lightweight"
+              },
+              {
+                "label": "Pro",
+                "value": "More memory"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "one",
+          "label": "Model",
+          "options": ["Air", "Pro"]
+        }
+      ],
+      "submit": "Compare configurations"
+    }
+  },
+  {
+    "title": "Subscription audit",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "table",
+            "filter": "Filter rows",
+            "sort": "Sort by value",
+            "items": [
+              {
+                "label": "Storage",
+                "value": "12"
+              },
+              {
+                "label": "Music",
+                "value": "8"
+              },
+              {
+                "label": "Design",
+                "value": "30"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Review",
+          "options": ["Storage", "Music", "Design"]
+        }
+      ],
+      "submit": "Find savings"
+    }
+  },
+  {
+    "title": "Event budget",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "donut",
+            "label": "Event budget",
+            "items": [
+              {
+                "label": "Venue",
+                "value": 600
+              },
+              {
+                "label": "Food",
+                "value": 320
+              },
+              {
+                "label": "Travel",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "grid",
+          "label": "Budget",
+          "rows": [
+            {
+              "label": "Venue",
+              "value": "600"
+            },
+            {
+              "label": "Food",
+              "value": "320"
+            },
+            {
+              "label": "Travel",
+              "value": "80"
+            }
+          ]
+        }
+      ],
+      "submit": "Rebalance costs"
+    }
+  },
+  {
+    "title": "Package tracking",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "timeline",
+            "items": [
+              {
+                "time": "08 am",
+                "label": "Dispatched"
+              },
+              {
+                "time": "11 am",
+                "label": "In transit"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "tel",
+          "label": "Contact number"
+        }
+      ],
+      "submit": "Draft delivery note"
+    }
+  },
+  {
+    "title": "Invoice editor",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "facts",
+            "items": [
+              {
+                "label": "Terms",
+                "value": "30 days"
+              },
+              {
+                "label": "Currency",
+                "value": "EUR"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "email",
+          "label": "Recipient"
+        }
+      ],
+      "submit": "Prepare invoice"
+    }
+  },
+  {
+    "title": "Vendor scoring",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "ranking",
+            "label": "Vendor scoring",
+            "items": [
+              {
+                "label": "North",
+                "value": 81
+              },
+              {
+                "label": "West",
+                "value": 87
+              },
+              {
+                "label": "South",
+                "value": 75
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "range",
+          "label": "Price weight",
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "value": 50
+        }
+      ],
+      "submit": "Rescore vendors"
+    }
+  },
+  {
+    "title": "Stock replenishment",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "bars",
+            "max": 100,
+            "items": [
+              {
+                "label": "Pens",
+                "value": 15
+              },
+              {
+                "label": "Paper",
+                "value": 32
+              },
+              {
+                "label": "Ink",
+                "value": 8
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "grid",
+          "label": "Order",
+          "rows": [
+            {
+              "label": "Paper",
+              "value": "10"
+            },
+            {
+              "label": "Ink",
+              "value": "4"
+            }
+          ]
+        }
+      ],
+      "submit": "Review order"
+    }
+  },
+  {
+    "title": "Price watch",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "line",
+            "label": "Price watch",
+            "items": [
+              {
+                "label": "Apr",
+                "value": 90
+              },
+              {
+                "label": "May",
+                "value": 74
+              },
+              {
+                "label": "Jun",
+                "value": 83
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "Alert price"
+        }
+      ],
+      "submit": "Review watch rule"
+    }
+  },
+  {
+    "title": "Product search",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "bullets",
+            "items": ["Repairable", "Compact", "Quiet"]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "search",
+          "label": "Keywords"
+        }
+      ],
+      "submit": "Refine shortlist"
+    }
+  }
+]

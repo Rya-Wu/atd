@@ -39,7 +39,7 @@ function commands({
     ...skills
       .filter((s) => s !== 'goal' && (!bot.id || bot.skills.includes(s)))
       .map((s) => [s, 'SKILL', Sparkles, () => edit('/' + s + ' ')]),
-    ['ocr', '截图识字', ScanText, () => post('capture', '', { mode: 2 })],
+    ['ocr', '截图识字', ScanText, () => post('region', 'extract')],
     ...captureActions,
     ['new', '新对话', SquarePen, () => go(-1)],
     ...(task ? [['compact', '压缩对话', Archive, compact]] : []),
@@ -52,7 +52,12 @@ export function useSuggestions(props) {
   const [dismissed, dismiss] = useState(false);
   const root = useRef(null);
   const active =
-    !dismissed && !blocked && !popup && !modal && !question && /^\/[^\s/]*$/.test(draft);
+    !dismissed &&
+    (!blocked || props.canQueue) &&
+    !popup &&
+    !modal &&
+    !question &&
+    /^\/[^\s/]*$/.test(draft);
   // Preserve the exact wire command in draft, including while navigating between conversations.
   const selected =
     draft.startsWith('/') &&
@@ -114,8 +119,19 @@ export function useSuggestions(props) {
   }, [active, launcher]);
   function select(row) {
     if (!row) return;
-    edit('');
-    row[3]();
+    const capture = captureActions.find((item) => item === row);
+    const action = row[4]
+      ? { bot: row[4] }
+      : row[0] === 'compact'
+        ? 'compact'
+        : row[0] === 'ocr' || capture
+          ? { capture: row[0] === 'ocr' ? 'extract' : row[0] }
+          : null;
+    if (props.canQueue && action) props.enqueue('/' + row[0], action);
+    else {
+      edit('');
+      row[3]();
+    }
     dismiss(true);
   }
   function navigate(e) {

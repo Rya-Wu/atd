@@ -65,7 +65,8 @@ try {
     }
     [void][IO.Directory]::CreateDirectory((Join-Path $stage 'browser-extension'))
     foreach ($name in @('browser-host.json','browser-extension/manifest.json','browser-extension/background.js',
-                         'browser-extension/page.js','browser-extension/popup.html','browser-extension/popup.js','browser-extension/style.css')) {
+                         'browser-extension/page.js','browser-extension/popup.html','browser-extension/popup.js','browser-extension/style.css',
+                         'browser-extension/icon-16.png','browser-extension/icon-32.png','browser-extension/icon-64.png','browser-extension/icon-128.png')) {
         $file = Join-Path $stage $name
         [IO.File]::Copy((Join-Path $windows $name),$file)
         $files[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash

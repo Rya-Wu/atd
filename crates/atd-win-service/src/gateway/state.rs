@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fs, path::Path, time::SystemTime};
 
 const FILE: &str = "gateways.json";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Connection {
     #[serde(default)]
     detected_limit: Option<usize>,
@@ -16,10 +16,14 @@ struct Connection {
     features: Features,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Clone, Serialize, Deserialize, Default)]
 pub(super) struct State {
     pub(super) config: Config,
     pub(super) revision: u128,
+    // A default-model selection advances the global revision (including
+    // automation consent), but does not edit the previously reviewed route.
+    #[serde(default)]
+    configured_at: Option<u128>,
     credentials: BTreeMap<String, u128>,
     // Mirror the selected profile for existing installations and manual rollback.
     #[serde(default)]
@@ -29,20 +33,42 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn approval_binding(&self) -> String {
+        format!(
+            "{}:{}",
+            self.configured_at.unwrap_or(self.revision),
+            self.config.selected
+        )
+    }
+
+    pub(super) fn restore_route(&mut self, id: &str) -> Result<()> {
+        let (name, route) = self
+            .connections
+            .iter()
+            .find(|(_, c)| c.id == id)
+            .ok_or("原模型连接已变更")?;
+        self.config.selected.clone_from(name);
+        self.config.local_only = route.local_only;
+        self.features = route.features;
+        self.config.active()?;
+        Ok(())
+    }
+
     fn bind(&mut self, upgrade: bool) -> Result<()> {
         let policy = policy_bytes()?.map(Sha256::digest);
         let mut previous = std::mem::take(&mut self.connections);
+        let selected = self.config.profiles.get(&self.config.selected).cloned();
         for (name, p) in &mut self.config.profiles {
             let active = name == &self.config.selected;
             p.credential = self.credentials.get(name).copied();
             let saved = previous.remove(name);
-            let local_only = if active {
+            let local_only = if active || selected.as_ref().is_some_and(|s| s.shares_gateway(p)) {
                 self.config.local_only
             } else {
                 saved.as_ref().is_none_or(|c| c.local_only)
             };
             let binding = destination(name, p, local_only, policy.as_deref())?;
-            let connection = if let Some(c) = saved.filter(|c| c.binding == binding) {
+            let mut connection = if let Some(c) = saved.filter(|c| c.binding == binding) {
                 c
             } else if active && upgrade {
                 Connection {
@@ -61,6 +87,9 @@ impl State {
                     features: Features::default(),
                 }
             };
+            if let Some(features) = p.capabilities {
+                connection.features = features;
+            }
             self.connections.insert(name.clone(), connection);
         }
         if !self.connections.contains_key(&self.config.selected) {
@@ -108,10 +137,12 @@ fn destination(name: &str, p: &Profile, local: bool, policy: Option<&[u8]>) -> R
 }
 
 pub(super) fn load(dir: &Path) -> Result<State> {
-    let mut state: State = match fs::read(dir.join(FILE)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Invalid gateway storage")?,
+    let path = crate::config::home(dir)?.join(FILE);
+    atd_win_contracts::config::exists(&path).map_err(|e| e.to_string())?;
+    let mut state: State = match fs::read(path) {
+        Ok(bytes) => crate::config::parse_json(FILE, &bytes)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
-        Err(_) => return Err("Cannot read gateway settings".into()),
+        Err(e) => return Err(format!("无法读取 {FILE}，{e}")),
     };
     let upgrade = state.revision != 0 && state.connections.is_empty();
     state.bind(upgrade)?;
@@ -123,6 +154,7 @@ pub(super) fn load(dir: &Path) -> Result<State> {
 }
 
 pub(super) fn save(dir: &Path, state: &State) -> Result<()> {
+    let dir = crate::config::home(dir)?;
     let bytes = serde_json::to_vec_pretty(state).map_err(|_| "Gateway encoding failed")?;
     let mut file =
         tempfile::NamedTempFile::new_in(dir).map_err(|_| "Cannot stage gateway configuration")?;
@@ -136,7 +168,7 @@ pub(super) fn save(dir: &Path, state: &State) -> Result<()> {
 }
 
 pub fn conversation_id(dir: &Path) -> Result<String> {
-    let state = load(dir)?;
+    let state = super::load(dir)?;
     state.config.active()?;
     Ok(state.connections[&state.config.selected].id.clone())
 }
@@ -147,7 +179,10 @@ pub fn authorization_settings(dir: &Path) -> Result<String> {
 }
 
 pub fn settings(dir: &Path) -> Result<String> {
-    let state = load(dir)?;
+    display(&load(dir)?)
+}
+
+pub(super) fn display(state: &State) -> Result<String> {
     let mut data = serde_json::to_value(&state.config).map_err(|_| "Gateway encoding failed")?;
     let connections: serde_json::Map<_, _> = state
         .connections
@@ -155,12 +190,45 @@ pub fn settings(dir: &Path) -> Result<String> {
         .map(|(name, c)| {
             (
                 name.clone(),
-                serde_json::json!({"id": c.id,"detected_limit":c.detected_limit,"vision":c.features.vision}),
+                serde_json::json!({"id": c.id,"detected_limit":c.detected_limit,"vision":c.features.vision,"features":c.features}),
             )
         })
         .collect();
     data["connections"] = serde_json::Value::Object(connections);
     serde_json::to_string_pretty(&data).map_err(|_| "Gateway encoding failed".into())
+}
+
+fn next_revision(old: u128) -> Result<u128> {
+    Ok(SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(|_| "Invalid clock")?
+        .as_nanos()
+        .max(old.checked_add(1).ok_or("Invalid revision")?))
+}
+
+// Selecting an existing route never edits profiles, credentials, or capabilities.
+pub fn select_model(
+    dir: &Path,
+    name: String,
+    connection: &str,
+    local_only: bool,
+) -> Result<String> {
+    let mut state = load(dir)?;
+    if state
+        .connections
+        .get(&name)
+        .is_none_or(|c| c.id != connection)
+    {
+        return Err("模型连接已更新，请重新选择。".into());
+    }
+    state.config.selected = name;
+    state.config.local_only = local_only;
+    state.config.active()?;
+    state.configured_at.get_or_insert(state.revision);
+    state.revision = next_revision(state.revision)?;
+    state.bind(false)?;
+    save(dir, &state)?;
+    display(&state)
 }
 
 pub fn configure(
@@ -180,25 +248,42 @@ pub fn configure(
     if key.is_none() && config == old.config && detection.is_none() {
         return settings(dir);
     }
-    let revision = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_err(|_| "Invalid clock")?
-        .as_nanos()
-        .max(old.revision.checked_add(1).ok_or("Invalid revision")?);
+    let revision = next_revision(old.revision)?;
     let mut credentials: BTreeMap<_, _> = config
         .profiles
         .iter()
         .filter_map(|(name, profile)| profile.credential.map(|id| (name.clone(), id)))
         .collect();
-    if let Some(key) = key {
-        credentials.remove(&config.selected);
-        if !key.is_empty() {
-            credentials.insert(config.selected.clone(), revision);
+    // Only share a vault entry between models of the edited gateway with
+    // exactly the same destination and authentication headers.
+    if !reset {
+        let active = config.active()?;
+        let members: Vec<_> = config
+            .profiles
+            .iter()
+            .filter(|(name, p)| **name == config.selected || active.shares_gateway(p))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let retained = members
+            .iter()
+            .find_map(|name| credentials.get(name).copied());
+        let credential = match key {
+            Some("") => None,
+            Some(_) => Some(revision),
+            None => retained,
+        };
+        for name in members {
+            if let Some(id) = credential {
+                credentials.insert(name, id);
+            } else {
+                credentials.remove(&name);
+            }
         }
     }
     let mut state = State {
         config,
         revision,
+        configured_at: Some(revision),
         credentials,
         connections: old.connections,
         features: Features::default(),
@@ -212,7 +297,7 @@ pub fn configure(
             let name = &state.config.selected;
             let p = state.config.profiles.get_mut(name).ok_or("Missing model")?;
             p.context_limit = limit;
-            p.max_tokens = p.max_tokens.min(limit / 2);
+            p.reply_reserve = p.reply_reserve.min(limit / 2);
             state
                 .connections
                 .get_mut(name)
@@ -229,8 +314,8 @@ pub fn configure(
         }
         return Err(e);
     }
-    for (name, id) in old.credentials {
-        if state.credentials.get(&name) != Some(&id) {
+    for id in old.credentials.into_values() {
+        if !state.credentials.values().any(|remaining| *remaining == id) {
             vault::remove(id)?;
         }
     }
@@ -241,7 +326,7 @@ pub fn clear(dir: &Path) -> Result<()> {
     for id in load(dir)?.credentials.values() {
         vault::remove(*id)?;
     }
-    match fs::remove_file(dir.join(FILE)) {
+    match fs::remove_file(crate::config::home(dir)?.join(FILE)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err("Cannot remove gateway configuration".into()),

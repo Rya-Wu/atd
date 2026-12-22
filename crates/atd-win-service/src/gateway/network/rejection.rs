@@ -11,9 +11,9 @@ pub(super) fn rejection_reason(error: &serde_json::Value) -> Option<&'static str
     {
         Some("context_length_exceeded")
     } else if message.contains("reasoning_content") || message.contains("thinking mode") {
-        Some("网关要求回传思考内容，请选择支持关闭思考的工具模型并重新检测。")
+        Some("网关要求回传思考内容，请选择支持关闭思考的工具模型。")
     } else if message.contains("tool_call") || message.contains("tool message") {
-        Some("网关拒绝了工具调用记录，请重新检测当前模型的工具支持。")
+        Some("网关拒绝了工具调用记录，请检查当前模型的工具调用设置。")
     } else {
         None
     }

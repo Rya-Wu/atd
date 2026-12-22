@@ -1,6 +1,6 @@
 {
   "name": "com.junerdd.atd.windows",
-  "description": "Atd Windows browser connection",
+  "description": "Piu Windows browser connection",
   "path": "atd-win-service.exe",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://bpdilojpmkeofijhmiepnofnljpgchpk/"]

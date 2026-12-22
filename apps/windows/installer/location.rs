@@ -53,48 +53,80 @@ fn registered() -> io::Result<Option<PathBuf>> {
     Ok(active.parent().map(Path::to_path_buf))
 }
 
-fn choose_parent(ui: Option<&super::surface::Surface>) -> windows::core::Result<Option<PathBuf>> {
-    // SAFETY: Called on the setup STA. The dialog owns its controls and the
+fn choose_parent(owner: Option<usize>, initial: &Path) -> windows::core::Result<Option<PathBuf>> {
+    // SAFETY: Called on the picker STA. The dialog owns its controls and the
     // caller frees the shell-allocated path before uninitializing COM.
     unsafe {
         let picker: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         picker.SetOptions(
-            FOS_PICKFOLDERS
+            picker.GetOptions()?
+                | FOS_PICKFOLDERS
                 | FOS_FORCEFILESYSTEM
                 | FOS_PATHMUSTEXIST
                 | FOS_NOCHANGEDIR
                 | FOS_DONTADDTORECENT,
         )?;
-        picker.SetTitle(&HSTRING::from("选择安装位置，将使用其中的 Atd 文件夹"))?;
+        // Avoid reopening a stale Shell location such as a disconnected network drive.
+        let start = HSTRING::from(initial.as_os_str());
+        if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(&start, None) {
+            picker.SetFolder(&folder)?;
+        }
+        picker.SetTitle(&HSTRING::from("选择安装位置，将使用其中的 Piu 文件夹"))?;
         picker.SetOkButtonLabel(&HSTRING::from("选择位置"))?;
-        match picker.Show(ui.map(|u| windows::Win32::Foundation::HWND(u.handle()))) {
+        match picker.Show(owner.map(|h| windows::Win32::Foundation::HWND(h as HWND))) {
             Err(e) if e.code() == HRESULT::from_win32(ERROR_CANCELLED) => return Ok(None),
             result => result?,
         }
         let raw = picker.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
         let mut path = PathBuf::from(raw.to_hstring().to_os_string());
         CoTaskMemFree(Some(raw.0.cast()));
-        if !path
-            .file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("Atd") || n.eq_ignore_ascii_case("AtdWin"))
-        {
-            path.push("Atd");
+        if !path.file_name().is_some_and(|n| {
+            n.eq_ignore_ascii_case("Piu")
+                || n.eq_ignore_ascii_case("Atd")
+                || n.eq_ignore_ascii_case("AtdWin")
+        }) {
+            path.push("Piu");
         }
         Ok(Some(path))
     }
 }
 
-fn pick(ui: Option<&super::surface::Surface>) -> io::Result<Option<PathBuf>> {
+fn pick(
+    ui: Option<&super::surface::Surface>,
+    root: &Path,
+    local: &Path,
+) -> io::Result<Option<PathBuf>> {
+    let initial = root
+        .parent()
+        .filter(|p| p.starts_with(local) && p.is_dir())
+        .unwrap_or(local);
+    let Some(ui) = ui else {
+        return choose_parent(None, initial).map_err(io::Error::other);
+    };
+    // Keep pumping the WebView STA while the Shell runs its own modal loop.
+    // The scoped worker borrows only the owner handle, never the controller.
+    let owner = ui.handle() as usize;
+    ui.work(move |_| pick_on_sta(owner, initial))
+}
+
+fn pick_on_sta(owner: usize, initial: &Path) -> io::Result<Option<PathBuf>> {
     // SAFETY: Every successful initialization is balanced on this same thread.
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
             .ok()
             .map_err(io::Error::other)?;
-        let result = choose_parent(ui);
+        let result = choose_parent(Some(owner), initial);
         CoUninitialize();
         result.map_err(io::Error::other)
     }
+}
+
+pub fn profile() -> io::Result<PathBuf> {
+    std::env::home_dir()
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(".piu"))
+        .ok_or_else(|| io::Error::other("无法定位 Piu 用户配置目录"))
 }
 
 pub fn validate(root: &Path, local: &Path) -> io::Result<()> {
@@ -119,8 +151,13 @@ pub fn validate(root: &Path, local: &Path) -> io::Result<()> {
         return Err(invalid());
     }
     let folded = PathBuf::from(root.to_string_lossy().to_lowercase());
-    for dir in ["AtdWin", "AtdWin-Backups", "AtdWin-Work"] {
-        let reserved = PathBuf::from(local.join(dir).to_string_lossy().to_lowercase());
+    for dir in [
+        local.join("AtdWin"),
+        local.join("AtdWin-Backups"),
+        local.join("AtdWin-Work"),
+        profile()?,
+    ] {
+        let reserved = PathBuf::from(dir.to_string_lossy().to_lowercase());
         if folded.starts_with(&reserved) || reserved.starts_with(&folded) {
             return Err(io::Error::other(
                 "安装目录不能与用户数据、工作目录或备份目录重叠。",
@@ -163,8 +200,10 @@ pub fn destination(
     let legacy = programs.join("AtdWin");
     let default = if legacy.join("current").is_dir() {
         legacy
-    } else {
+    } else if programs.join("Atd/current").is_dir() {
         programs.join("Atd")
+    } else {
+        programs.join("Piu")
     };
     let mut root = registered()?.unwrap_or(default);
     loop {
@@ -173,7 +212,7 @@ pub fn destination(
                 &format!("无法使用 {}\n{error}", root.display()),
                 MB_ICONWARNING,
             );
-            let Some(selected) = pick(ui)? else {
+            let Some(selected) = pick(ui, &root, local)? else {
                 return Ok(None);
             };
             root = selected;
@@ -182,7 +221,7 @@ pub fn destination(
         match super::wizard::welcome(&root, ui) {
             super::wizard::Choice::Install => return Ok(Some(root)),
             super::wizard::Choice::Browse => {
-                if let Some(selected) = pick(ui)? {
+                if let Some(selected) = pick(ui, &root, local)? {
                     root = selected;
                 }
             }

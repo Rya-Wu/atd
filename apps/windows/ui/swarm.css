@@ -6,10 +6,9 @@
   container-type: inline-size;
   margin-block: 16px;
   border: 1px solid var(--edge);
-  border-radius: 18px;
+  border-radius: 20px;
   overflow: hidden;
-  background: var(--muted);
-  box-shadow: 0 2px 4px #162c4a04;
+  background: var(--sidebar);
 }
 .fleethead {
   padding: 10px 14px;
@@ -58,8 +57,8 @@
   column-gap: var(--link);
   padding: 32px clamp(12px, 4cqw, 32px);
   background:
-    radial-gradient(circle, #d5dfed 0.75px, transparent 0.95px) center/16px 16px,
-    #f9fbfe;
+    radial-gradient(circle, #dedede 0.75px, transparent 0.95px) center/16px 16px,
+    var(--background);
 }
 .branches {
   position: relative;
@@ -117,7 +116,7 @@
   height: 34px;
   border-radius: 12px;
   color: #687994;
-  background: #f0f3f8;
+  background: var(--muted);
   position: relative;
   flex: none;
 }

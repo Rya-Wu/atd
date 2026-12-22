@@ -116,13 +116,10 @@ impl Worker {
                 .next()
                 .unwrap_or_default()
             {
-                if matches!(
-                    step.name.as_str(),
-                    "find_files" | "search_text" | "read_file"
-                ) {
+                if matches!(step.name.as_str(), "find_files" | "grep" | "read_file") {
                     let label = if step.name == "read_file" {
                         "读取文件"
-                    } else if step.name == "search_text" {
+                    } else if step.name == "grep" {
                         "搜索文件内容"
                     } else {
                         "查找文件"

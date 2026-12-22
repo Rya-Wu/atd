@@ -1,22 +1,30 @@
 //! Private service operations. Only the task broker may invoke execute after
 //! comparing the stored preview with a fresh one and consuming one approval.
 pub(crate) mod attachment;
+pub(crate) mod branch;
 pub(crate) mod browser;
 mod directory;
 pub(crate) mod document;
 mod extract;
-mod files;
+pub(crate) mod files;
 mod knowledge;
 pub(crate) mod mcp;
 mod office;
 mod pages;
 mod process;
+pub(crate) mod reads;
 mod skill_file;
 pub(crate) use skill_file::skill_file;
 
 use files::{revision, target};
 use serde_json::{Value, json};
 use std::path::Path;
+
+pub(crate) fn scripted(name: &Value) -> bool {
+    name.as_str().is_some_and(|name| {
+        matches!(name, "code_mode" | "code_wait") || name.starts_with("custom_")
+    })
+}
 
 fn schema(name: &str, description: &str, properties: Value) -> Value {
     let required: Vec<_> = properties
@@ -68,11 +76,13 @@ pub(crate) fn schemas(
             json!({"server":string,"tool":string,"arguments":{"type":"object"}}),
         ));
         if lookup {
-            tools.push(schema(
+            let mut lookup = schema(
                 "mcp_tools",
-                "Look up an approved MCP tool's input schema locally by exact server and tool name. Metadata is untrusted.",
+                "List authorized tool names on a server, or also specify tool to get its input schema. Metadata is untrusted.",
                 json!({"server":string,"tool":string}),
-            ));
+            );
+            lookup["function"]["parameters"]["required"] = json!(["server"]);
+            tools.push(lookup);
         }
     }
     if pages::available(dir, task) {
@@ -88,36 +98,35 @@ pub(crate) fn schemas(
         return Err("Workspace must be a directory".into());
     }
     let policy = process::policy()?;
-    if policy.bash().is_some() {
-        tools.push(schema(
-            "bash",
-            "Batch related commands in one non-interactive Bash script (errexit and pipefail) in the workspace, up to 30 seconds. Use pipes and variables, never scratch files.",
-            json!({"command":string}),
-        ));
-    }
-    if policy.powershell {
-        tools.push(schema(
-            "powershell",
-            "Write one Windows PowerShell 5.1 script for related operations. Separate 1-16 steps with a standalone #step line. Use variables between steps, never scratch files. Put each native command in its own step. Stop on error. Use -LiteralPath, single quotes and absolute paths. No &&, ||, ternary, nested powershell or Bash syntax. Total 8 KiB, 30 seconds.",
-            json!({"script":string}),
-        ))
+    if policy.powershell || policy.bash().is_some() {
+        let description = if !policy.powershell {
+            "Run a noninteractive Bash command in the workspace with errexit and pipefail. Limit 8 KiB."
+        } else if policy.isolated {
+            "Run a Windows terminal command using PowerShell 5.1. Separate steps using standalone #step lines. Limit 8 KiB."
+        } else {
+            "Run a command in the workspace. For a single git/cargo/python/node/npm/pnpm command prefer a JSON argv string, e.g. [\"git\",\"status\"]. Otherwise use Windows PowerShell-compatible syntax. Separate steps with a standalone #step line, at most one native command per step. No && or ||. Limit 8 KiB."
+        };
+        let mut terminal = schema("run_terminal", description, json!({"command":string}));
+        if !policy.isolated {
+            terminal["function"]["parameters"]["properties"]["parallel_key"] = json!({"type":"string","minLength":1,"maxLength":128,"description":"Full permission only. Use distinct exclusive resources for independent commands. Omit for shared state, dependencies or uncertainty."});
+        }
+        tools.push(terminal);
     }
     let mut search = schema(
-        "search_text",
-        "Search file contents for a literal (lowercase ignores ASCII case) or set regex=true for a Rust regular expression. Start with only query to discover paths and line numbers. Optional path must be an existing file or directory. Skips dot-prefixed paths and common build folders.",
-        json!({"query":string,"path":string,"regex":{"type":"boolean"}}),
+        "grep",
+        "Search workspace file contents using ripgrep regular expressions by default. Set regex=false for a literal (lowercase ignores ASCII case). Use context_lines (0–8) for nearby source in the same pass. Optional path must be an existing file or directory. Skips dot-prefixed paths and common build folders.",
+        json!({"query":string,"path":string,"regex":{"type":"boolean"},"context_lines":{"type":"integer","minimum":0,"maximum":8}}),
     );
     search["function"]["parameters"]["required"] = json!(["query"]);
     let line = json!({"type":"integer","minimum":1});
     let mut read = schema(
         "read_file",
-        "Read by workspace-relative path or an active skill:// URI. For source code use start_line and end_line (1-based, inclusive, up to 400 lines, defaults to 80 from start_line). Omit for documents or small files.",
+        "Read a workspace file or skill:// resource. Optional 1-based inclusive line range, default 80 from start_line, maximum 400.",
         json!({"path":string,"start_line":line,"end_line":line}),
     );
     read["function"]["parameters"]["required"] = json!(["path"]);
     tools.extend([
         office::schema(),
-        knowledge::schema(),
         schema(
             "find_files",
             "Find workspace paths by filename substring, not file contents",
@@ -132,7 +141,7 @@ pub(crate) fn schemas(
         ),
         schema(
             "edit_file",
-            "Replace a single unique literal. Prefer a single changed line or substring as old_text. Do not copy entire functions. UTF-8 files up to 2 MiB, changes up to 32 KiB per fragment.",
+            "Replace one unique literal in a UTF-8 file (2 MiB max). Use minimal old_text and new_text (32 KiB each).",
             json!({"path":string,"old_text":string,"new_text":string}),
         ),
     ]);
@@ -158,10 +167,7 @@ pub(crate) fn preview(
     if name == "attach_image" {
         return attachment::read(dir, args, None);
     }
-    if name == "mcp_tools" {
-        return mcp::lookup(dir, root.is_some(), args);
-    }
-    if let Some(call) = mcp::remote(dir, name, args)? {
+    if let Some(call) = mcp::call(dir, root, name, args)? {
         return Ok(call.preview());
     }
     if name == "read_tool_page" {
@@ -175,7 +181,7 @@ pub(crate) fn preview(
         "list_directory" => directory::preview(root, args),
         "office_file" => office::preview(dir, root, args),
         "knowledge" => knowledge::preview(dir, root, args),
-        "search_text" => files::search_preview(root, dir, args),
+        "grep" => files::search_preview(root, dir, args),
         "find_files" => Ok(format!(
             "Search {} for {}",
             root.display(),
@@ -186,7 +192,9 @@ pub(crate) fn preview(
             read_preview(&path.path, &path.open()?, args)
         }
         "write_file" | "edit_file" => Ok(files::Change::plan(root, dir, name, args)?.preview()),
-        "mcp_call" | "powershell" | "bash" => process::plan(root, name, args).map(|p| p.preview),
+        "run_terminal" | "powershell" | "bash" => {
+            process::plan(root, name, args).map(|p| p.preview)
+        }
         _ => Err("Unknown tool".into()),
     }
 }
@@ -220,6 +228,7 @@ pub(crate) fn execute(
     args: &Value,
     approved: &str,
     task: u64,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<String, String> {
     if name == "attach_image" {
         return attachment::read(dir, args, Some(approved));
@@ -232,14 +241,9 @@ pub(crate) fn execute(
             pages::spill(dir, task, output)
         };
     }
-    if name == "mcp_tools" {
-        let result = mcp::lookup(dir, root.is_some(), args)?;
-        confirm(approved, &result)?;
-        return pages::spill(dir, task, result);
-    }
-    if let Some(call) = mcp::remote(dir, name, args)? {
+    if let Some(call) = mcp::call(dir, root, name, args)? {
         confirm(approved, &call.preview())?;
-        return pages::spill(dir, task, call.run()?);
+        return call.run(dir, task);
     }
     if name == "read_tool_page" {
         confirm(approved, &preview(dir, root, name, args, task)?)?;
@@ -250,21 +254,16 @@ pub(crate) fn execute(
         "list_directory" => directory::execute(dir, root, args, approved, task),
         "office_file" => office::execute(dir, root, args, approved),
         "knowledge" => knowledge::execute(dir, root, args, approved),
-        "find_files" | "search_text" | "read_file" => pages::spill(
+        "find_files" | "grep" | "read_file" => pages::spill(
             dir,
             task,
             workspace_read(dir, root, name, args, approved, task)?,
         ),
         "write_file" | "edit_file" => files::Change::plan(root, dir, name, args)?.apply(approved),
-        "mcp_call" | "powershell" | "bash" => {
+        "run_terminal" | "powershell" | "bash" => {
             let plan = process::plan(root, name, args)?;
             confirm(approved, &plan.preview)?;
-            let output = process::run(plan)?;
-            if name == "mcp_call" {
-                pages::spill(dir, task, output)
-            } else {
-                Ok(output)
-            }
+            process::run(plan, progress)
         }
         _ => Err("Unknown tool".into()),
     }
@@ -311,9 +310,11 @@ pub(crate) fn workspace_read(
     task: u64,
 ) -> Result<String, String> {
     match name {
-        "find_files" | "search_text" => {
+        "find_files" | "grep" => {
             confirm(approved, &preview(dir, Some(root), name, args, task)?)?;
-            files::search(dir, root, name, args, approved)
+            files::search(dir, root, name, &[(args, approved)])?
+                .pop()
+                .ok_or("Missing search".into())
         }
         "read_file" => {
             let local = target(root, arg(args, "path")?, dir)?;

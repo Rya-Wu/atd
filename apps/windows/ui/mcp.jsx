@@ -2,38 +2,20 @@ import { Question } from './question';
 import { query } from './bridge';
 import { useState, useEffect } from 'react';
 import { Button } from './hint-button';
-import { Input } from '@atd/ui/components/input';
 import { Switch } from '@atd/ui/components/switch';
 import { Plug, Plus, RotateCw, ChevronDown } from 'lucide-react';
+import { McpConnection, Tools } from './mcp-connection';
 
-function validUrl(raw) {
-  try {
-    const url = new URL(raw);
-    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
-  } catch {
-    return false;
-  }
-}
-function Tools({ tools }) {
-  return (
-    <ul className="flex flex-wrap gap-1">
-      {tools.map((name) => (
-        <li key={name} className="max-w-full rounded-lg bg-muted px-2 py-1 text-xs wrap-anywhere">
-          {name}
-        </li>
-      ))}
-    </ul>
-  );
-}
 export function McpSettings({ busy, manage, grants }) {
-  const [servers, setServers] = useState(null);
-  const [preview, test] = useState(null);
-  const [draft, edit] = useState(null);
-  function command(op, params) {
-    manage('mcp ' + op + (params ? ' ' + JSON.stringify(params) : ''), (result) => {
-      setServers(result.servers);
-      test(result.preview);
-      if (op === 'save') edit(null);
+  const [catalog, setCatalog] = useState(null);
+  const servers = catalog?.servers;
+  const allowStdio = catalog?.allowStdio !== false;
+  const [adding, add] = useState(false);
+  function command(op, params, done) {
+    manage('mcp ' + op + ' ' + JSON.stringify(params), (result) => {
+      setCatalog(result);
+      if (op === 'save') add(false);
+      done?.(result.preview);
     });
   }
   const [expanded, expand] = useState(null);
@@ -45,9 +27,9 @@ export function McpSettings({ busy, manage, grants }) {
       query('mcpList', '', ({ info, error }) => {
         if (error || !info) return report(error || '无法读取服务列表');
         try {
-          const list = JSON.parse(info).servers;
-          if (!Array.isArray(list)) throw Error();
-          setServers(list);
+          const list = JSON.parse(info);
+          if (!Array.isArray(list.servers)) throw Error();
+          setCatalog(list);
           report('');
         } catch {
           report('服务列表不可用，请重试');
@@ -56,19 +38,12 @@ export function McpSettings({ busy, manage, grants }) {
     [version, grants],
   );
   const loading = !servers && !issue;
-  const name = draft?.name.trim();
-  const url = draft?.url.trim();
-  const duplicate = servers?.some((s) => s.name === name);
-  const invalid = url && !validUrl(url);
-  const invalidName =
-    name && (/[·\p{Cc}]/u.test(name) || new TextEncoder().encode(name).length > 100);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Question question={question} close={() => ask(null)} />
         <div className="mr-auto">
           <h2 className="text-xl font-semibold">MCP 服务</h2>
-          <p className="mt-1 text-sm text-muted-foreground">管理工具服务和连接状态。</p>
         </div>
         <Button
           variant="ghost"
@@ -77,97 +52,23 @@ export function McpSettings({ busy, manage, grants }) {
           aria-label="刷新服务"
           disabled={busy || loading}
           onClick={() => {
-            setServers(null);
+            setCatalog(null);
             report('');
             refresh((v) => v + 1);
           }}
         >
           <RotateCw />
         </Button>
-        <Button
-          size="sm"
-          disabled={busy || !servers || !!draft}
-          onClick={() => edit({ name: '', url: '' })}
-        >
+        <Button size="sm" disabled={busy || !servers || adding} onClick={() => add(true)}>
           <Plus />
           添加连接
         </Button>
       </div>
-      {draft && (
-        <fieldset disabled={busy} className="grid min-w-0 gap-3 rounded-2xl border p-4">
-          <label htmlFor="mcp-name" className="grid gap-1 text-xs font-medium">
-            服务名称
-            <Input
-              id="mcp-name"
-              value={draft.name}
-              placeholder="例如，项目文档"
-              onChange={(e) => {
-                test(null);
-                edit({ ...draft, name: e.target.value });
-              }}
-            />
-          </label>
-          {duplicate && (
-            <p role="alert" className="text-xs text-destructive">
-              名称已使用
-            </p>
-          )}
-          {invalidName && (
-            <p role="alert" className="text-xs text-destructive">
-              服务名称最多 100 字节，不能含控制字符或「·」。
-            </p>
-          )}
-          <label htmlFor="mcp-url" className="grid gap-1 text-xs font-medium">
-            服务地址
-            <Input
-              id="mcp-url"
-              value={draft.url}
-              autoComplete="off"
-              placeholder="https://example.com/mcp"
-              onChange={(e) => {
-                test(null);
-                edit({ ...draft, url: e.target.value });
-              }}
-            />
-          </label>
-          {invalid && (
-            <p role="alert" className="text-xs text-destructive">
-              请使用 HTTPS 地址，不要包含凭据、查询参数或片段。
-            </p>
-          )}
-          {preview && (
-            <>
-              <output className="text-xs">发现 {preview.tools.length} 个工具</output>
-              <Tools tools={preview.tools} />
-            </>
-          )}
-          <div className="flex items-center gap-2">
-            {preview ? (
-              <Button
-                disabled={!preview.tools.length}
-                onClick={() => command('save', { name, url, tools: preview.tools })}
-              >
-                保存连接
-              </Button>
-            ) : (
-              <Button
-                disabled={!name || invalidName || !url || invalid || duplicate}
-                onClick={() => command('probe', { name, url })}
-              >
-                检测连接
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              onClick={() => {
-                edit(null);
-                test(null);
-              }}
-            >
-              取消
-            </Button>
-          </div>
-        </fieldset>
+      {!allowStdio && (
+        <p className="text-xs text-muted-foreground">当前设备策略仅允许管理员配置本地服务。</p>
+      )}
+      {adding && (
+        <McpConnection {...{ busy, servers, allowStdio, ask, command }} cancel={() => add(false)} />
       )}
       {loading && <output className="text-sm text-muted-foreground">正在读取服务列表…</output>}
       {issue && (
@@ -195,14 +96,16 @@ export function McpSettings({ busy, manage, grants }) {
                   <Plug className="size-5" />
                 </span>
                 <span className="grid min-w-0 flex-1 gap-1">
-                  <b className="truncate">{s.name}</b>
-                  <small className="truncate text-xs text-muted-foreground">
-                    {s.kind === 'stdio' ? '受管 stdio' : s.url}
+                  <b className="truncate" title={s.name}>
+                    {s.name}
+                  </b>
+                  <small className="truncate text-xs text-muted-foreground" title={s.url}>
+                    {s.kind === 'stdio' ? (s.managed ? '受管 stdio' : '本地 stdio') : s.url}
                   </small>
                 </span>
               </button>
               <Switch
-                disabled={busy}
+                disabled={busy || (s.kind === 'stdio' && !s.managed && !allowStdio)}
                 aria-label={s.name}
                 checked={s.enabled}
                 onCheckedChange={(enabled) => command('toggle', { name: s.name, enabled })}
@@ -220,7 +123,7 @@ export function McpSettings({ busy, manage, grants }) {
             {expanded === s.name && (
               <div className="grid gap-3 border-t bg-muted/30 p-4">
                 <Tools tools={s.tools} />
-                {s.kind === 'http' && (
+                {!s.managed && (
                   <Button
                     disabled={busy}
                     className="justify-self-start"

@@ -2,7 +2,7 @@ mod change;
 mod lookup;
 mod ranking;
 pub(super) use change::Change;
-pub(super) use lookup::{ranges, read_lines, search, search_preview};
+pub(super) use lookup::{excerpts, ranges, read_lines, search, search_preview};
 use std::{
     fs::{File, OpenOptions},
     io,
@@ -18,7 +18,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW, GetFinalPathNameByHandleW,
 };
 
-fn check_component(path: &Path) -> Result<(), String> {
+pub(crate) fn check_component(path: &Path) -> Result<(), String> {
     for component in path.components() {
         match component {
             Component::Normal(part) => {
@@ -85,7 +85,7 @@ fn verify(file: &File, path: &Path) -> Result<(), String> {
 }
 
 /// Keep the directory chain open without delete sharing until the operation finishes.
-pub(super) struct Local {
+pub(crate) struct Local {
     pub path: PathBuf,
     _parents: Vec<File>,
 }
@@ -145,12 +145,14 @@ pub(super) fn target(root: &Path, relative: &str, private: &Path) -> Result<Loca
     public_file(&root.join(sub), private)
 }
 
-pub(super) fn public_file(path: &Path, private: &Path) -> Result<Local, String> {
+pub(crate) fn public_file(path: &Path, private: &Path) -> Result<Local, String> {
     let target = Local::new(path)?;
     let lowercase = target.path.to_string_lossy().to_lowercase();
+    let local = atd_win_contracts::config::local_dir().map_err(|e| e.to_string())?;
     if [
-        private.to_path_buf(),
-        private.with_file_name("AtdWin-Backups"),
+        crate::config::home(private)?.to_path_buf(),
+        local.with_file_name("AtdWin-Backups"),
+        local,
     ]
     .iter()
     .any(|path| Path::new(&lowercase).starts_with(path.to_string_lossy().to_lowercase()))

@@ -219,7 +219,10 @@ impl Surface {
         }
         ACTION.get()
     }
-    pub fn work<R: Send>(&self, job: impl FnOnce(&mut dyn FnMut(&str)) -> R + Send) -> R {
+    pub fn work<R: Send>(
+        &self,
+        job: impl FnOnce(&mut dyn FnMut(crate::progress::Progress)) -> R + Send,
+    ) -> R {
         BUSY.set(true);
         let h = self.handle() as usize;
         let result = std::thread::scope(|scope| {
@@ -232,14 +235,17 @@ impl Surface {
                         PostMessageW(h as HWND, WM_NULL, 0, 0);
                     }
                 };
-                let out = job(&mut |name| notify(Some(name.to_owned())));
+                let out = job(&mut |name| notify(Some(name)));
                 notify(None);
                 out
             });
             loop {
                 match rx.try_recv() {
-                    Ok(Some(name)) => {
-                        self.send(json!({"kind":"progress","stage":name}));
+                    Ok(Some(progress)) => {
+                        self.send(json!({
+                            "kind":"progress", "stage":progress.stage,
+                            "detail":progress.detail, "percent":progress.percent,
+                        }));
                     }
                     Err(mpsc::TryRecvError::Empty) => pump(),
                     _ => break,

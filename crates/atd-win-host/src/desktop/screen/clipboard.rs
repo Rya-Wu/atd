@@ -7,7 +7,7 @@ use windows_sys::Win32::{
 
 const CF_DIB: u32 = 8;
 
-pub(super) fn copy(owner: HWND, rgb: &[u8], width: i32, height: i32) -> io::Result<()> {
+pub(super) fn copy(owner: HWND, rgb: &[u8], width: i32, height: i32) -> io::Result<u32> {
     // capture::select supplies top-down RGB. CF_DIB uses a packed header
     // followed by bottom-up, DWORD-aligned BGRX rows.
     let header = BITMAPINFOHEADER {
@@ -52,7 +52,7 @@ pub(super) fn copy(owner: HWND, rgb: &[u8], width: i32, height: i32) -> io::Resu
             GlobalFree(memory);
             Err(err)
         } else {
-            Ok(())
+            Ok(GetClipboardSequenceNumber())
         };
         CloseClipboard();
         result

@@ -35,7 +35,7 @@ export function Permissions({ spaces, spaceAction, busy, selectTab, clipboard, s
     <>
       <Question question={question} close={() => ask(null)} />
       <p className="text-xs leading-5 text-muted-foreground">
-        所有会话共用此设置，包括未选择工作区的会话。新请求立即生效，已暂停的任务不会自动提高权限。
+        适用于所有新请求，已暂停的任务保留原权限上限。
       </p>
       <div className="divide-y overflow-hidden rounded-2xl border">
         {Object.entries(modes).map(([mode, [Icon, title, description]]) => (
@@ -50,7 +50,7 @@ export function Permissions({ spaces, spaceAction, busy, selectTab, clipboard, s
               if (mode !== 'full') return spaceAction('mode', '', mode);
               ask({
                 title: '允许完全权限？',
-                text: '所有会话的新请求都可以直接运行命令、修改文件、操作浏览器及更改模型和自动化设置。系统权限和 Bot 授权仍有效，已有待审批请求不会自动放行。',
+                text: '允许新请求直接运行命令、修改文件、操作浏览器和更改设置。',
                 action: '允许完全权限',
                 answer: (ok) => {
                   if (ok) spaceAction('mode', '', mode);
@@ -72,12 +72,7 @@ export function Permissions({ spaces, spaceAction, busy, selectTab, clipboard, s
       <div className="divide-y overflow-hidden rounded-2xl border text-sm">
         <label htmlFor="permission-clipboard" className="flex items-center gap-3 p-4">
           <Clipboard className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1">
-            剪贴板读取
-            <small className="mt-1 block text-xs leading-5 text-muted-foreground">
-              唤起快捷输入框时读取一次，在本机推荐操作。
-            </small>
-          </span>
+          <span className="min-w-0 flex-1">快捷输入框读取剪贴板</span>
           <Switch
             id="permission-clipboard"
             aria-label="剪贴板读取"

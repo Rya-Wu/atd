@@ -1,13 +1,24 @@
 {
   "manifest_version": 3,
-  "minimum_chrome_version": "125",
-  "name": "Atd 浏览器助手",
-  "version": "0.1.28",
-  "description": "自动连接 Atd，允许所有 Bot 读取和操作普通网页。",
+  "minimum_chrome_version": "105",
+  "name": "Piu 浏览器助手",
+  "version": "0.1.29",
+  "description": "自动连接 Piu，允许所有 Bot 读取和操作普通网页。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA02xzDp/oGbevw82EhcSno9xMlAg7rdveXHvz3ijqif8a6NSsueXoVDR7Bk/86Sv9hi/l8H+P1fmTDAC+6seYXWuZnWDAatmDjx95ZR989fqyLZ9ukg9jHRpcz2f8VLDHMN8qmjPeldpaj8M4Ih//X4K68E7lgxnRz6E5oe1Ae/GGCoETIML99A4xVDXfz6F9Hl2KhH/3eK4q3D3PYmWB++2tE0nZi8ebnt2NFhuMSq33TgQrzLNbEIj1sfxrRRQNmbx6tkcpRjL4yqFIyXrVY/JcDgmDBzKlfIVTTdKJVGrYSmwV+vSUvfIMfzksTHAoLIFUAUXh446J0jyqd1Q05QIDAQAB",
   "permissions": ["tabs", "alarms", "debugger", "nativeMessaging"],
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "64": "icon-64.png",
+    "128": "icon-128.png"
+  },
   "action": {
-    "default_title": "Atd 浏览器助手",
+    "default_title": "Piu 浏览器助手",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "64": "icon-64.png"
+    },
     "default_popup": "popup.html"
   },
   "background": {

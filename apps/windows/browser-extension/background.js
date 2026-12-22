@@ -1,4 +1,4 @@
-import { operate } from './page.js';
+import { debuggerCall, operate } from './page.js';
 
 const owned = new Set();
 let current = null;
@@ -23,7 +23,7 @@ async function stop() {
   port = null;
   ready = false;
   previous?.disconnect();
-  await Promise.all(ids.map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})));
+  await Promise.all(ids.map((tabId) => debuggerCall('detach', { tabId }).catch(() => {})));
   await chrome.action.setBadgeText({ text: '' });
 }
 function remove(tabId) {
@@ -44,7 +44,7 @@ async function connect() {
       const error = chrome.runtime.lastError;
       if (port !== link) return;
       clearTimeout(timer);
-      problem = error ? '无法连接，正在自动重试。若持续失败，请修复 Atd。' : '连接已断开';
+      problem = error ? '无法连接，正在自动重试。若持续失败，请修复 Piu。' : '连接已断开';
       const wasConnected = ready;
       void stop().then(() => {
         if (wasConnected) void ensureConnected();
@@ -87,7 +87,7 @@ async function connect() {
 }
 async function attach(tabId) {
   if (!owned.has(tabId)) {
-    await chrome.debugger.attach({ tabId }, '1.3');
+    await debuggerCall('attach', { tabId }, '1.3');
     owned.add(tabId);
   }
   current = tabId;
@@ -116,7 +116,7 @@ async function context(action) {
   }
   const tab = page.id;
   await attach(tab);
-  const { frameTree } = await chrome.debugger.sendCommand({ tabId: tab }, 'Page.getFrameTree');
+  const { frameTree } = await debuggerCall('sendCommand', { tabId: tab }, 'Page.getFrameTree');
   const frame = frameTree.frame;
   const url = web(frame.url);
   // A same-document route change can preserve the loader id. Bind approvals to
@@ -134,12 +134,12 @@ async function context(action) {
   };
 }
 async function navigate(tabId, url) {
-  const reply = await chrome.debugger.sendCommand({ tabId }, 'Page.navigate', { url });
+  const reply = await debuggerCall('sendCommand', { tabId }, 'Page.navigate', { url });
   if (reply.errorText) throw Error(reply.errorText);
   if (!reply.loaderId) return;
   const end = Date.now() + 5500;
   while (Date.now() < end && owned.has(tabId)) {
-    const { frameTree } = await chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree');
+    const { frameTree } = await debuggerCall('sendCommand', { tabId }, 'Page.getFrameTree');
     if (frameTree.frame.loaderId === reply.loaderId) return;
     await new Promise((resolve) => setTimeout(resolve, 80));
   }
@@ -199,7 +199,7 @@ function retry() {
   clearTimeout(retryTimer);
   if (retryDelay < 30000) retryTimer = setTimeout(ensureConnected, retryDelay);
   retryDelay = Math.min(30000, retryDelay * 2);
-  chrome.alarms.create('reconnect', { delayInMinutes: 0.5 });
+  chrome.alarms.create('reconnect', { delayInMinutes: 1 });
 }
 async function ensureConnected() {
   try {

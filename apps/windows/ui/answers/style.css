@@ -1,0 +1,179 @@
+.win-answer {
+  --answer-accent: var(--openui-border-info-emphasis);
+  --ring: var(--openui-interactive-accent-default);
+  accent-color: var(--ring);
+  --rule: var(--border);
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+  padding: 6px 3px;
+}
+.win-answer section,
+.win-answer form {
+  margin-block-start: 14px;
+}
+.win-answer h4,
+.win-answer figcaption {
+  font-weight: 550;
+  margin-block-end: 8px;
+}
+.win-answer .win-columns,
+.win-answer .answer-metrics,
+.win-answer .win-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.win-answer .answer-metrics,
+.win-answer .win-comparison {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
+}
+.win-answer.win-stack .win-columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+:where(.win-answer) :where(section, div, span, figure, input, textarea) {
+  min-width: 0;
+}
+.win-answer :is(input, textarea) {
+  max-width: 100%;
+}
+.win-answer :is(small, cite, .plot-key) {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.win-answer :is(small, cite) {
+  display: block;
+}
+.win-answer .plot-key,
+.win-answer .plan-tags,
+.win-answer .plan-filter,
+.win-answer footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.win-answer .plot-key {
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+.win-answer .plan-filter {
+  flex-wrap: nowrap;
+}
+.win-answer .plan-filter output {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.win-answer :is(ol, ul) {
+  padding-inline-start: 22px;
+  list-style: decimal;
+}
+.win-answer ul {
+  list-style: disc;
+}
+.win-answer dl > div,
+.win-field {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding: 10px 0;
+}
+.win-field + .win-field,
+.win-answer dl > div + div {
+  border-block-start: 1px solid var(--border);
+}
+.win-answer .win-comparison > div {
+  display: block;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.win-answer dt,
+.win-field > span {
+  font-weight: 550;
+}
+.win-answer .win-receipt > div:last-child {
+  font-weight: 600;
+}
+.win-answer :is(.win-files, .win-receipt, .win-facts) dd {
+  text-align: end;
+}
+.win-answer .plan-ring {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.win-answer .plan-ring svg {
+  width: 66px;
+  flex: none;
+}
+.win-answer .plan-ring svg path {
+  fill: none;
+  stroke-linecap: round;
+}
+.win-answer .plan-ring strong {
+  display: block;
+  font-size: 22px;
+}
+.win-answer :is(del, ins, pre, blockquote) {
+  display: block;
+  white-space: pre-wrap;
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--muted);
+}
+.win-answer del {
+  background: var(--openui-danger-background);
+  color: var(--openui-text-danger-primary);
+}
+.win-answer ins {
+  margin-top: 4px;
+  text-decoration: none;
+  background: var(--openui-info-background);
+  color: var(--openui-text-info-primary);
+}
+.win-answer .openui-steps-number-inner {
+  background: var(--openui-info-background);
+  color: var(--openui-text-info-primary);
+}
+.win-answer-menu [data-slot='select-item'] {
+  --accent: var(--openui-info-background);
+  --accent-foreground: var(--openui-text-info-primary);
+}
+.win-answer-menu [data-state='checked'] svg {
+  color: var(--openui-interactive-accent-default);
+}
+.win-answer footer button:disabled {
+  color: var(--openui-text-info-primary);
+  border-color: transparent;
+}
+.win-answer footer {
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.win-answer footer small {
+  margin-inline-end: auto;
+}
+.win-answer footer button {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+}
+.win-field:has(.answer-date-trigger[aria-expanded='true']) {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (max-width:360px) {
+  .win-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}
+
+.win-answer .plan-filter {
+  margin-block-end: 8px;
+}

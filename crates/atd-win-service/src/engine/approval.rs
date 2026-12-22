@@ -3,10 +3,18 @@ use catalog::Policy;
 
 pub(super) fn allowed(s: &Store, run: &Run, name: &str, args: &Value) -> Result<bool> {
     let policy = run.scope.policy(s)?;
-    if policy == Policy::Full {
+    // Registering a new process grants a persistent capability. It always
+    // needs a user decision, even when existing tools run automatically.
+    if management::handles(name) && management::starts_stdio(args)? {
+        return Ok(false);
+    }
+    if policy == Policy::Full || matches!(name, "monitor" | "subagent_output") {
         return Ok(true);
     }
-    if name == "atd_settings" {
+    if name == "botflow" {
+        return Ok(args["action"] == "list");
+    }
+    if management::handles(name) {
         // In Ask and Auto, keep persistent changes and private instructions interactive.
         return Ok(args["action"] == "list"
             && matches!(args["area"].as_str(), Some("bot" | "skill" | "command")));
@@ -56,8 +64,27 @@ pub(super) fn resource(name: &str, args: &Value) -> bool {
 }
 
 pub(super) fn review(s: &Store, task: Id, run: &Run, name: &str, args: &Value) -> Result<String> {
-    if name == "atd_settings" {
+    if name == "add_tool" {
+        return code::custom::preview(s, task, run, args);
+    }
+    if swarm::members::handles(name, args) {
+        return run.members.preview(s, name, args);
+    }
+    if name == "botflow" {
+        return workflow::preview(s, args);
+    }
+    if management::handles(name) {
+        if management::starts_stdio(args)? && run.bot.as_ref().is_some_and(|bot| !bot.has("shell"))
+        {
+            return Err("此 Bot 未获得启动本地程序的权限，请在设置中添加 stdio 服务".into());
+        }
         return management::preview(s, args);
+    }
+    if matches!(name, "generate_image" | "edit_image") {
+        return images::preview(s, task, name, args);
+    }
+    if name == "mcp_tools" {
+        return lookup_mcp(s, task, run, args, None);
     }
     if resource(name, args) {
         return tools::skill_file(
@@ -79,4 +106,21 @@ pub(super) fn review(s: &Store, task: Id, run: &Run, name: &str, args: &Value) -
     } else {
         tools::preview(&s.dir, run.scope.root.as_deref(), name, args, task.get())
     }
+}
+
+pub(super) fn lookup_mcp(
+    s: &Store,
+    task: Id,
+    run: &Run,
+    args: &Value,
+    approved: Option<&str>,
+) -> Result<String> {
+    tools::mcp::lookup(
+        &s.dir,
+        run.scope.root.is_some(),
+        run.bot.as_ref().map(|b| b.mcp.as_slice()),
+        args,
+        task.get(),
+        approved,
+    )
 }

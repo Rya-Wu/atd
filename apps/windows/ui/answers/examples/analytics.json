@@ -1,0 +1,377 @@
+[
+  {
+    "title": "Weekly sales",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "line",
+            "label": "Weekly sales",
+            "items": [
+              {
+                "label": "Mon",
+                "value": 42
+              },
+              {
+                "label": "Tue",
+                "value": 65
+              },
+              {
+                "label": "Wed",
+                "value": 58
+              },
+              {
+                "label": "Thu",
+                "value": 82
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "select",
+          "label": "Breakdown",
+          "options": ["Region", "Channel"]
+        }
+      ],
+      "submit": "Analyze sales"
+    }
+  },
+  {
+    "title": "Category share",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "donut",
+            "label": "Category share",
+            "items": [
+              {
+                "label": "Tools",
+                "value": 40
+              },
+              {
+                "label": "Hosting",
+                "value": 35
+              },
+              {
+                "label": "Other",
+                "value": 25
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "one",
+          "label": "Explore",
+          "options": ["Tools", "Hosting", "Other"]
+        }
+      ],
+      "submit": "Explain spending"
+    }
+  },
+  {
+    "title": "Traffic history",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "area",
+            "label": "Traffic history",
+            "items": [
+              {
+                "label": "Jan",
+                "value": 80
+              },
+              {
+                "label": "Feb",
+                "value": 155
+              },
+              {
+                "label": "Mar",
+                "value": 130
+              },
+              {
+                "label": "Apr",
+                "value": 212
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "date",
+          "label": "Compare from"
+        }
+      ],
+      "submit": "Compare traffic"
+    }
+  },
+  {
+    "title": "Device mix",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "stacked",
+            "label": "Device mix",
+            "items": [
+              {
+                "label": "Desktop",
+                "value": 72
+              },
+              {
+                "label": "Phone",
+                "value": 21
+              },
+              {
+                "label": "Tablet",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Devices",
+          "options": ["Desktop", "Phone", "Tablet"]
+        }
+      ],
+      "submit": "Filter report"
+    }
+  },
+  {
+    "title": "Campaign reach",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "columns",
+            "label": "Campaign reach",
+            "items": [
+              {
+                "label": "Email",
+                "value": 500
+              },
+              {
+                "label": "Social",
+                "value": 780
+              },
+              {
+                "label": "Search",
+                "value": 630
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "Target"
+        }
+      ],
+      "submit": "Estimate gap"
+    }
+  },
+  {
+    "title": "Top markets",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "ranking",
+            "label": "Top markets",
+            "items": [
+              {
+                "label": "London",
+                "value": 240
+              },
+              {
+                "label": "Tokyo",
+                "value": 312
+              },
+              {
+                "label": "Berlin",
+                "value": 191
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "autocomplete",
+          "label": "Market",
+          "options": ["London", "Tokyo", "Berlin"]
+        }
+      ],
+      "submit": "Explore market"
+    }
+  },
+  {
+    "title": "Response time",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "lollipop",
+            "label": "Response time",
+            "items": [
+              {
+                "label": "Read",
+                "value": 75
+              },
+              {
+                "label": "Write",
+                "value": 185
+              },
+              {
+                "label": "Search",
+                "value": 120
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "range",
+          "label": "Threshold in ms",
+          "min": 0,
+          "max": 200,
+          "step": 5,
+          "value": 50
+        }
+      ],
+      "submit": "Flag slow requests"
+    }
+  },
+  {
+    "title": "Inventory",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "table",
+            "filter": "Filter rows",
+            "sort": "Sort by value",
+            "items": [
+              {
+                "label": "Keyboard",
+                "value": "12"
+              },
+              {
+                "label": "Stand",
+                "value": "4"
+              },
+              {
+                "label": "Cable",
+                "value": "21"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "search",
+          "label": "Item query"
+        }
+      ],
+      "submit": "Look up stock"
+    }
+  },
+  {
+    "title": "Storage allocation",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "bars",
+            "max": 100,
+            "items": [
+              {
+                "label": "Media",
+                "value": 52
+              },
+              {
+                "label": "Archives",
+                "value": 27
+              },
+              {
+                "label": "Notes",
+                "value": 8
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "many",
+          "label": "Inspect",
+          "options": ["Media", "Archives", "Notes"]
+        }
+      ],
+      "submit": "Inspect storage"
+    }
+  },
+  {
+    "title": "Goal tracking",
+    "inline": true,
+    "layout": [
+      {
+        "columns": [
+          {
+            "type": "ring",
+            "label": "Attainment",
+            "value": 68
+          }
+        ]
+      }
+    ],
+    "form": {
+      "fields": [
+        {
+          "type": "number",
+          "label": "New goal"
+        }
+      ],
+      "submit": "Project finish date"
+    }
+  }
+]

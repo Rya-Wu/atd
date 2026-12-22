@@ -68,6 +68,8 @@ pub enum Action {
     Chat {
         expected_config: String,
         #[serde(default)]
+        supersedes: Option<Id>,
+        #[serde(default)]
         workspace: String,
         task: Option<Id>,
         prompt: String,
@@ -78,6 +80,10 @@ pub enum Action {
         files: Vec<String>,
         image: Option<String>,
         root: Option<String>,
+    },
+    StopTurn {
+        task: Id,
+        operation: Id,
     },
     Compact {
         task: Id,
@@ -106,6 +112,9 @@ pub enum Action {
         text: String,
         pause: bool,
     },
+    WorkspaceBranch {
+        id: String,
+    },
     PreviewInput {
         path: String,
     },
@@ -132,6 +141,11 @@ pub enum Action {
         task: Id,
     },
     Settings,
+    SelectModel {
+        name: String,
+        connection: String,
+        local_only: bool,
+    },
     Configure {
         config: String,
         key: Option<String>,
@@ -188,6 +202,10 @@ pub struct ActivityStep {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
+    MessageTime {
+        id: String,
+        at: u64,
+    },
     Task {
         id: Id,
     },
@@ -204,6 +222,9 @@ pub enum Event {
         count: usize,
         records: usize,
         summary: String,
+    },
+    Metrics {
+        data: String,
     },
     Context {
         used: usize,
@@ -266,6 +287,12 @@ pub enum Event {
         body: String,
     },
     Replay {
+        #[serde(default)]
+        steer: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        partial: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        incomplete: bool,
         #[serde(default)]
         material: String,
         #[serde(default)]

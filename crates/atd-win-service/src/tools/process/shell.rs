@@ -2,15 +2,21 @@ use super::finish;
 use std::{
     collections::VecDeque,
     io::{self, Read},
+    os::windows::io::AsRawHandle,
     process::{Child, Command, Stdio},
     sync::mpsc::{Receiver, sync_channel},
     thread,
     time::{Duration, Instant},
 };
 
+use windows_sys::Win32::{
+    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+    System::Threading::WaitForSingleObject,
+};
+
 // Keep both streams in memory, including the diagnostic tail. No spill files.
 const LIMIT: usize = 8 * 1024;
-const TIMEOUT: &str = "Shell timed out or disconnected; check for side effects";
+
 const TRUNCATED: &str = "\n[... output truncated ...]\n";
 
 // Continue draining after reaching the capture limit. A full pipe would block
@@ -57,27 +63,48 @@ fn capture(pipe: impl Read + Send + 'static) -> io::Result<Receiver<io::Result<S
     Ok(rx)
 }
 
-fn collect(child: &mut Child, deadline: Instant) -> Result<String, String> {
-    let failure = |e: io::Error| format!("Shell I/O failed: {e}; check for side effects");
+fn collect(
+    child: &mut Child,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<String, String> {
+    let failure =
+        |e: io::Error| format!("命令通信异常（{e}），已停止自动执行，请核对已发生的更改。");
     let stdout = capture(child.stdout.take().ok_or("Missing shell stdout")?).map_err(failure)?;
     let stderr = capture(child.stderr.take().ok_or("Missing shell stderr")?).map_err(failure)?;
-    let receive = |rx: Receiver<io::Result<String>>| {
-        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| TIMEOUT)?
-            .map_err(failure)
-    };
-    let stdout = receive(stdout)?;
-    let stderr = receive(stderr)?;
+
+    let start = Instant::now();
+    let mut next = 10;
     let status = loop {
-        if let Some(status) = child.try_wait().map_err(failure)? {
-            break status;
+        // Wake on process exit, even for very short commands. A timeout
+        // only schedules the existing long-running progress notification.
+        let remaining = Duration::from_secs(next).saturating_sub(start.elapsed());
+        // SAFETY: the borrowed process handle stays live throughout the wait.
+        match unsafe {
+            WaitForSingleObject(child.as_raw_handle(), remaining.as_millis().max(1) as u32)
+        } {
+            WAIT_OBJECT_0 => break child.wait().map_err(failure)?,
+            WAIT_TIMEOUT => {}
+            _ => return Err(failure(io::Error::last_os_error())),
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(TIMEOUT.into());
+        let elapsed = start.elapsed().as_secs();
+        if elapsed >= next {
+            let state = if elapsed >= 30 {
+                "已检查进程，仍在运行，继续等待"
+            } else {
+                "正在执行"
+            };
+            progress(&format!("{state} · {elapsed} 秒 · PID {}", child.id()))?;
+            next = elapsed + if elapsed >= 30 { 30 } else { 10 };
         }
-        thread::sleep(remaining.min(Duration::from_millis(10)));
     };
+    // A descendant may hold inherited handles after the command has exited.
+    // The exit code is authoritative even if a pipe never closes.
+    let receive = |rx: Receiver<io::Result<String>>| match rx.recv_timeout(Duration::from_secs(3)) {
+        Ok(Ok(text)) => text,
+        _ => "输出管道未完整关闭，请核实实际结果，禁止重复执行。".to_owned(),
+    };
+    let stdout = receive(stdout);
+    let stderr = receive(stderr);
     let code = status
         .code()
         .ok_or("Unknown shell exit; check for side effects")?;
@@ -87,14 +114,17 @@ fn collect(child: &mut Child, deadline: Instant) -> Result<String, String> {
     ))
 }
 
-pub(super) fn run(mut command: Command, timeout: Duration) -> Result<String, String> {
+pub(super) fn run(
+    mut command: Command,
+    progress: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<String, String> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let result = collect(&mut child, Instant::now() + timeout);
+    let result = collect(&mut child, progress);
     if result.is_err() {
         finish(&mut child);
     }

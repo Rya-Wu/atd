@@ -185,7 +185,7 @@ function Review({ preview, previous, secret, setSecret }) {
         {['git', 'feishu'].includes(preview.kind) ? (
           <div className="mt-2 grid gap-2">
             <p>
-              仅在 Atd 运行时，将启用后收集到的新记录交给以上模型生成草稿。此 Bot
+              仅在 Piu 运行时，将启用后收集到的新记录交给以上模型生成草稿。此 Bot
               参与蜂群时也可读取同一来源最近 24 小时内的已授权记录。不会代发消息。
             </p>
             {preview.kind === 'feishu' && (
@@ -231,24 +231,18 @@ export function Automation({ request, listing, bots, busy, fieldClass, Choice })
   const [draft, setDraft] = useState(emptyDraft);
   const [reviewed, review] = useState(null);
   const [pending, mark] = useState('');
-  const [feedback, notify] = useState('');
   const { kind, param, prompt, bot } = draft;
 
   function send(action, done) {
     if (action.op === 'confirm') setSecret('');
     review(null);
     mark(action.op);
-    notify('');
-    request('manage', 'automation panel ' + JSON.stringify(action), {}, () => {
-      done?.();
-      notify({ pause: '已暂停任务', remove: '已删除任务', confirm: '已启用任务' }[action.op] || '');
-    });
+    request('manage', 'automation panel ' + JSON.stringify(action), {}, done);
   }
   function edit(rule) {
     setSecret('');
     setEditing(true);
     setOrigin(rule?.kind || '');
-    notify('');
     review(null);
     setDraft(
       rule
@@ -311,7 +305,6 @@ export function Automation({ request, listing, bots, busy, fieldClass, Choice })
             新建
           </Button>
         </div>
-        {feedback && <output className="text-xs text-muted-foreground">{feedback}</output>}
         <RuleList {...{ rules, busy, edit, send }} />
       </>
     );
@@ -341,7 +334,6 @@ export function Automation({ request, listing, bots, busy, fieldClass, Choice })
           </Button>
         </div>
       )}
-      {feedback && <output className="text-xs text-muted-foreground">{feedback}</output>}
       <fieldset className="grid min-w-0 gap-3" disabled={busy && pending !== 'preview'}>
         <Choice
           label="触发方式"

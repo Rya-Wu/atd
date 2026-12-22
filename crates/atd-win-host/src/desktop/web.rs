@@ -1,3 +1,4 @@
+mod files;
 mod presentation;
 use super::*;
 pub use presentation::Reveal;
@@ -9,7 +10,11 @@ use windows::core::{HSTRING, PCWSTR, PWSTR};
 pub const BOOT: usize = 8492;
 pub const MESSAGE: u32 = WM_APP + 40;
 pub const FAILED: u32 = WM_APP + 41;
-type Queue = Rc<RefCell<VecDeque<Value>>>;
+enum Input {
+    Command(Value),
+    Files(Value, Vec<String>),
+}
+type Queue = Rc<RefCell<VecDeque<Input>>>;
 
 thread_local! {
     static SIZE:std::cell::Cell<(i32,i32,i32)>=const{std::cell::Cell::new((0,0,0))};
@@ -48,8 +53,15 @@ pub fn size_changed(h: HWND) {
             frame::pixels(h, 24)
         };
         let size = (r.right, r.bottom, diameter);
-        if SIZE.replace(size) == size {
+        let previous = SIZE.replace(size);
+        if previous == size {
             return;
+        }
+        if ((previous.2 == 0) != (diameter == 0) || previous.0 == 0)
+            && let Ok(view) = controller.CoreWebView2()
+        {
+            let state = serde_json::json!({"type":"maximized", "value":diameter == 0});
+            let _ = view.PostWebMessageAsJson(&HSTRING::from(state.to_string()));
         }
         let region = if diameter == 0 {
             null_mut()
@@ -187,7 +199,12 @@ impl Surface {
                         if prompts::queue_resize(h, &v) {
                             return Ok(());
                         }
-                        inbox.borrow_mut().push_back(v);
+                        let input = if v["op"] == "attachFiles" {
+                            Input::Files(v, files::paths(&a).unwrap_or_default())
+                        } else {
+                            Input::Command(v)
+                        };
+                        inbox.borrow_mut().push_back(input);
                         PostMessageW(h, MESSAGE, 0, 0);
                     }
                     Ok(())
@@ -238,58 +255,65 @@ impl App {
                 reason,
             );
         }
-        alert(self.h, &format!("{reason}\n请从托盘重新打开 Atd 重试。"));
+        alert(self.h, &format!("{reason}\n请从托盘重新打开 Piu 重试。"));
     }
     pub fn web_message(&mut self) {
         let value = self
             .web
             .as_ref()
             .and_then(|v| v.queue.borrow_mut().pop_front());
-        if let Some(v) = value {
-            if v["op"] == "bootError" {
-                self.fail(&format!(
-                    "React 启动失败 · {}",
-                    v["text"].as_str().unwrap_or("script")
-                ));
+        let v = match value {
+            Some(Input::Files(v, paths)) => return self.receive_files(&v, paths),
+            Some(Input::Command(v)) => v,
+            None => return,
+        };
+        if v["op"] == "bootError" {
+            self.fail(&format!(
+                "React 启动失败 · {}",
+                v["text"].as_str().unwrap_or("script")
+            ));
+            return;
+        }
+        if v["op"] == "workspace" && !self.loaded {
+            self.loaded = true;
+            if let Some(web) = &self.web {
+                prompts::connect(Some((self.h, web.view.clone(), web.controller.clone())));
+            }
+            // SAFETY: React's initial effect is active.
+            unsafe {
+                KillTimer(self.h, BOOT);
+            }
+            // The first WM_SIZE may precede the renderer subscription.
+            // SAFETY: the surface belongs to this window on the UI thread.
+            let maximized = unsafe { IsZoomed(self.h) != 0 };
+            self.post(serde_json::json!({"type":"maximized","value":maximized}));
+            self.send_shortcuts(None);
+            if matches!(self.pending_reveal, Reveal::Quick) {
+                self.request_quick();
+            } else if matches!(self.pending_reveal, Reveal::Startup) {
+                self.open();
+            } else {
+                self.hide();
+            }
+        }
+        let layout = v["op"] == "window"
+            && matches!(v["text"].as_str(), Some("launcher" | "compact" | "expand"));
+        // Ignore an earlier invocation, including its late menu and image resizes.
+        if layout {
+            let Some(web) = &mut self.web else { return };
+            if v["request"].as_u64() != Some(u64::from(web.quick)) {
                 return;
             }
-            if v["op"] == "workspace" && !self.loaded {
-                self.loaded = true;
-                if let Some(web) = &self.web {
-                    prompts::connect(Some((self.h, web.view.clone(), web.controller.clone())));
-                }
-                // SAFETY: React's initial effect is active.
-                unsafe {
-                    KillTimer(self.h, BOOT);
-                }
-                self.send_shortcuts(None);
-                if matches!(self.pending_reveal, Reveal::Quick) {
-                    self.request_quick();
-                } else if matches!(self.pending_reveal, Reveal::Startup) {
-                    self.open();
-                } else {
-                    self.hide();
-                }
+            // A late task/resize must never restore a minimized or hidden window.
+            if !matches!(self.pending_reveal, Reveal::Quick) && !frame::visible(self.h) {
+                web.deferred_layout = Some(v);
+                return;
             }
-            let layout = v["op"] == "window"
-                && matches!(v["text"].as_str(), Some("launcher" | "compact" | "expand"));
-            // Ignore an earlier invocation, including its late menu and image resizes.
-            if layout {
-                let Some(web) = &mut self.web else { return };
-                if v["request"].as_u64() != Some(u64::from(web.quick)) {
-                    return;
-                }
-                // A late task/resize must never restore a minimized or hidden window.
-                if !matches!(self.pending_reveal, Reveal::Quick) && !frame::visible(self.h) {
-                    web.deferred_layout = Some(v);
-                    return;
-                }
-                web.deferred_layout = None;
-            }
-            self.command(v);
-            if layout && matches!(self.pending_reveal, Reveal::Quick) {
-                self.open();
-            }
+            web.deferred_layout = None;
+        }
+        self.command(v);
+        if layout && matches!(self.pending_reveal, Reveal::Quick) {
+            self.open();
         }
     }
     pub fn forward(&mut self, v: Value) {

@@ -30,7 +30,7 @@ const empty = {
   keywords: '',
   skills: [],
   mcp: [],
-  caps: [],
+  caps: ['tools', 'shell'],
   background: false,
 };
 const permissions = {
@@ -47,7 +47,7 @@ function asDraft(bot) {
   return bot ? { ...bot, keywords: bot.keywords.join('，') } : empty;
 }
 
-function AccessList({ title, items, chosen, change, label, placeholder, description }) {
+function AccessList({ title, items, chosen, change, label, placeholder }) {
   const [query, filter] = useState('');
   const keys = Array.from(new Set([...(items || []), ...chosen]));
   const matches = keys.filter((k) =>
@@ -56,7 +56,6 @@ function AccessList({ title, items, chosen, change, label, placeholder, descript
   return (
     <div className="grid min-w-0 gap-2">
       <h4 className="text-sm font-medium">{title}</h4>
-      {description && <p className="text-xs leading-5 text-muted-foreground">{description}</p>}
       {keys.length > 8 && (
         <Input
           aria-label={'搜索' + title}
@@ -114,11 +113,6 @@ function BotList({ bots, edit, busy, switchBot }) {
           新建 Bot
         </Button>
       </div>
-      {!bots.length && (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          创建 Bot，为不同任务分配职责、SKILL 和 MCP 工具。
-        </p>
-      )}
       <div className="divide-y">
         {bots.map((bot) => (
           <div key={bot.id} className="flex min-w-0 items-center gap-3">
@@ -343,8 +337,7 @@ export function BotSettings({
           chosen={draft.skills}
           label={(key) => '/' + key}
           change={(v) => change('skills', v)}
-          placeholder="请先在设置中上传 SKILL 压缩包。"
-          description={skills.length ? '来自设置中导入的 SKILL。' : null}
+          placeholder="请先在「设置 → Skills」中添加或刷新技能。"
         />
         <AccessList
           title="MCP 工具"
@@ -352,7 +345,6 @@ export function BotSettings({
           chosen={draft.mcp}
           change={(v) => change('mcp', v)}
           placeholder="请先在设置中添加并启用 MCP 服务。"
-          description={servers?.length ? '操作仍受工作区权限、连接和系统策略限制。' : null}
         />
         <label
           htmlFor="bot-background"

@@ -127,7 +127,7 @@ impl Node {
 }
 
 impl Flow {
-    fn validate(&self, s: &Store) -> Result<()> {
+    pub(crate) fn validate(&self, s: &Store) -> Result<()> {
         let count = self.nodes.iter().filter(|n| n.kind == "start").count();
         if self.version != 1
             || count != 1
